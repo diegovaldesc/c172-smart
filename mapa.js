@@ -1,15 +1,20 @@
 'use strict';
-// Pestaña «Ruta»: mapa (Leaflet) con aeródromos y espacios aéreos del AIP, ruta por tramos con rumbo, tiempo y combustible.
-// Los textos del AIP (nombres, notas) se insertan siempre con textContent, nunca como HTML.
+// Pestaña «Ruta», núcleo: mapa (Leaflet), capas, ruta y sus puntos, deshacer, guardado en el dispositivo, rutas guardadas
+// y waypoints propios. La interfaz (búsqueda, fichas, panel «Mi ruta») vive en mapa-ui.js y habla con este módulo
+// por window.MAPA y por eventos «c172:…». Los textos del AIP (nombres, notas) se insertan siempre con textContent, nunca como HTML.
 (function () {
   const $ = id => document.getElementById(id);
-  const R = window.RUTA;
-  const LS_ROUTE = 'c172smart.ruta', LS_MAP = 'c172smart.mapa';
+  const R = window.RUTA, P = window.PLAN;
+  const LS_MAP = 'c172smart.mapa';
   const h = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   const nf = (n, d = 0) => n.toLocaleString('es', { maximumFractionDigits: d, minimumFractionDigits: d });
-  const num = id => parseFloat($(id).value) || 0;
+  const num = id => { const e = $(id); return e ? (parseFloat(e.value) || 0) : 0; };
   const pad3 = n => String(Math.round(n) % 360 || (n > 0 ? 360 : 0)).padStart(3, '0');
-  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } } };
+  const emit = (name, detail) => document.dispatchEvent(new CustomEvent('c172:' + name, { detail }));
+  const ls = (() => { try { return window.localStorage; } catch (e) { return { getItem() { return null; }, setItem() { throw e; }, removeItem() {} }; } })();
+  const store = P.createStore(ls);
+  const STORE_ERR = 'No se pudo guardar en este dispositivo: el almacenamiento del navegador está lleno o bloqueado.';
+  const magOf = brg => R.mod360(brg - num('ru_var'));                 // rumbo magnético = verdadero − declinación (E +)
 
   // Tipos de espacio aéreo: color, grupo de capas y prioridad (los P/R/D van encima)
   const TYPES = {
@@ -18,43 +23,63 @@
     ATZ: { name: 'ATZ', color: '#0f8a5f', w: 1.6, fill: 0.07, group: 'ctl', z: 2, label: 'ATZ' },
     CTR: { name: 'CTR (clase D)', color: '#1d4ed8', w: 2, fill: 0.05, group: 'ctl', z: 3, label: 'CTR' },
     C: { name: 'Espacio aéreo clase C', color: '#d6006e', w: 2, fill: 0.04, group: 'ctl', z: 4, label: 'C' },
-    D: { name: 'Zona peligrosa (D)', color: '#9333ea', w: 2, fill: 0.12, group: 'zon', z: 5, label: '' },
-    R: { name: 'Zona restringida (R)', color: '#e8590c', w: 2, fill: 0.13, group: 'zon', z: 6, label: '' },
-    P: { name: 'Zona prohibida (P)', color: '#c81e1e', w: 2.2, fill: 0.2, group: 'zon', z: 7, label: '' },
+    D: { name: 'Zona peligrosa (D)', color: '#9333ea', w: 1.5, fill: 0.06, group: 'zon', z: 5, label: '' },
+    R: { name: 'Zona restringida (R)', color: '#e8590c', w: 1.5, fill: 0.07, group: 'zon', z: 6, label: '' },
+    P: { name: 'Zona prohibida (P)', color: '#c81e1e', w: 1.7, fill: 0.12, group: 'zon', z: 7, label: '' },
   };
   const SEV = ['P', 'R', 'D', 'C', 'CTR', 'ATZ', 'REC', 'TMA'];                      // orden de importancia en los avisos
+  // Capas del mapa. «air» = espacio aéreo: ocultarlo solo lo quita del dibujo; el análisis de la ruta no depende de lo que se vea.
   const GROUPS = [
-    { id: 'ad', label: 'Aeródromos', sw: ['#16222e'] },
-    { id: 'ctl', label: 'Clase C, CTR y ATZ', sw: ['#d6006e', '#1d4ed8', '#0f8a5f'] },
-    { id: 'zon', label: 'Zonas prohibidas, restringidas y peligrosas', sw: ['#c81e1e', '#e8590c', '#9333ea'] },
-    { id: 'rec', label: 'Parapente, ala delta y láser', sw: ['#0891b2'] },
-    { id: 'tma', label: 'TMA', sw: ['#6b7280'] },
-    { id: 'vrc', label: 'Rutas visuales de Santiago (salida / llegada)', sw: ['#00a73c', '#f42f3a'] },
+    { id: 'ad', sec: 'Mapa', label: 'Aeródromos', help: 'Círculos con su código. Los privados y militares aparecen al acercar.', sw: ['#ffffff'] },
+    { id: 'wp', sec: 'Mapa', label: 'Mis waypoints', help: 'Puntos propios que guardaste (rombo morado).', sw: ['#6d28d9'] },
+    { id: 'zon', sec: 'Espacio aéreo', air: 1, label: 'Zonas prohibidas, restringidas y peligrosas', help: 'Rojo: prohibida (P). Naranja: restringida (R). Morado: peligrosa (D).', sw: ['#c81e1e', '#e8590c', '#9333ea'] },
+    { id: 'ctl', sec: 'Espacio aéreo', air: 1, label: 'Espacio controlado: clase C, CTR y ATZ', help: 'Magenta: clase C. Azul: CTR. Verde: ATZ.', sw: ['#d6006e', '#1d4ed8', '#0f8a5f'] },
+    { id: 'rec', sec: 'Espacio aéreo', air: 1, label: 'Parapente, ala delta y láser', help: 'Zonas de actividad (celeste).', sw: ['#0891b2'] },
+    { id: 'tma', sec: 'Espacio aéreo', air: 1, label: 'TMA', help: 'Línea gris discontinua. Detalle: solo para revisar.', sw: ['#6b7280'] },
+    { id: 'vrc', sec: 'Rutas visuales', label: 'Rutas visuales de Santiago (ENR 7)', help: 'Cerros, estadio y otros puntos de referencia con su nombre, y líneas finas con el rumbo de cada ruta. Verde: salida. Rojo: llegada. Negro: cruce. Por defecto, solo las líneas de tu origen y destino.', sw: ['#0a9a3a', '#e0222d', '#1f2937'] },
+    { id: 'proc', sec: 'Rutas visuales', label: 'Procedimientos de Peldehue y La Victoria', help: 'Rombos celestes: puntos de notificación (posición calculada, referencial).', sw: ['#0b7285'] },
+    { id: 'zi', sec: 'Rutas visuales', label: 'Zonas de instrucción de Peldehue (A–G)', help: 'Polígonos publicados en ENR 7.19 y 7.20 (ámbar).', sw: ['#b45309'] },
+    { id: 'carta', sec: 'Rutas visuales', label: 'Trazado original de las cartas VRC', help: 'Líneas punteadas tomadas de las cartas ENR 7.9 y 7.10, solo para comparar.', sw: ['#9ca3af'] },
   ];
-  const VRC_COL = { S: '#0a9a3a', L: '#e0222d' };            // verde = salida, rojo = llegada, como en las cartas ENR 7.9 / 7.10
+  const VISTAS = { simple: { ad: 1, wp: 1, zon: 1, vrc: 1, proc: 1 }, detalle: Object.fromEntries(GROUPS.filter(g => g.id !== 'carta').map(g => [g.id, 1])) };
+  const VRC_COL = { S: '#0a9a3a', L: '#e0222d', X: '#1f2937' };            // verde = salida, rojo = llegada, negro = cruce, como en las cartas ENR 7.9 / 7.10
   const BASES = {
     osm: () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }),
     topo: () => L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, attribution: '© <a href="https://opentopomap.org" target="_blank" rel="noopener">OpenTopoMap</a> (CC-BY-SA) · © OpenStreetMap' }),
   };
 
-  let CAN = { items: [], labels: [] }, RV = { puntos: {}, rutas: [] };
-  let map = null, ESP = [], adReady = false, route = [], cfg = store.get(LS_MAP, { layers: {}, base: 'osm' });
-  let baseLayer = null, groupLayers = {}, adMarkers = [], routeLine = null, routeHalo = null, ptMarkers = [], legMarkers = [], tapPopup = null, fitted = false;
-
-  // ---------- ruta ----------
-  const label = (p, i) => p.i || p.w || ('P' + (i + 1));          // i = aeródromo; w = punto geográfico publicado en el AIP (ENR 7.7)
-  const ptOf = a => ({ lat: a.lat, lon: a.lon, i: a.i, n: a.n });
+  let CAN = { items: [], labels: [] }, RV = { puntos: {}, rutas: [] }, REF = {}, PROC = null, ESP = [];
+  let map = null, route = [], sel = null, moving = null, meta = { id: null, nm: '' }, saved = [], lib = [];
+  let saveState = { ok: null, at: null, err: '' };
+  let cfg = store.get(LS_MAP, {});
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) cfg = {};
+  if (!cfg.layers || typeof cfg.layers !== 'object') cfg.layers = {};
+  const hist = P.createHistory(40);
+  let baseLayer = null, groupLayers = {}, adMarkers = [], adEls = {}, routeLine = null, routeHalo = null, ptMarkers = [], legMarkers = [], fitted = false, tmpMarker = null, focusGroup = null, focusInfo = null;
   const A = () => window.AD;
-  function fmtLL(p) {
-    const f = (v, pos, neg, w) => { const a = Math.abs(v), d = Math.floor(a), m = (a - d) * 60; return String(d).padStart(w, '0') + '°' + nf(m, 1).padStart(4, '0') + '′' + (v < 0 ? neg : pos); };
-    return f(p.lat, 'N', 'S', 2) + ' ' + f(p.lon, 'E', 'W', 3);
-  }
-  function loadRoute() {
-    const raw = store.get(LS_ROUTE, []);
-    route = (Array.isArray(raw) ? raw : []).filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon)).map(p => ({ lat: p.lat, lon: p.lon, ...(p.i ? { i: String(p.i), n: p.n ? String(p.n) : '' } : p.w ? { w: String(p.w) } : {}) }));
-  }
-  const saveRoute = () => store.set(LS_ROUTE, route);
+  const label = P.label;
+  const ptOf = a => ({ lat: a.lat, lon: a.lon, i: a.i, n: a.n });
+  const clone = v => JSON.parse(JSON.stringify(v));
 
+  // ---------- coordenadas en pantalla ----------
+  const fmtLL = p => P.fmtCoords(p, 'dm');
+
+  // ---------- ruta guardada en el dispositivo ----------
+  function loadAll() {
+    const raw = store.get(P.KEYS.draft, []);
+    route = P.normalize(raw);
+    if (Array.isArray(raw) && raw.length !== route.length) store.set(P.KEYS.draft + '.copia', raw);       // lo que no se pudo leer no se pierde: queda aparte
+    const m = store.get(P.KEYS.meta, {});
+    meta = m && typeof m.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(m.id) ? { id: m.id, nm: P.clean(m.nm) } : { id: null, nm: '' };
+    saved = P.savedList(store.get(P.KEYS.saved, []));
+    lib = P.wptList(store.get(P.KEYS.lib, []));
+    if (meta.id && !saved.some(r => r.id === meta.id)) meta = { id: null, nm: '' };
+  }
+  function persist() {
+    const a = store.set(P.KEYS.draft, route), b = store.set(P.KEYS.meta, meta);
+    saveState = a && b ? { ok: true, at: new Date(), err: '' } : { ok: false, at: saveState.at, err: STORE_ERR + ' Exporta un respaldo para no perder la ruta.' };
+    emit('save', saveState);
+  }
   // Cada cambio hecho por el usuario: guarda, repinta y recalcula todo (el origen y el destino de la ruta son los de Despegue y aterrizaje)
   function syncEnds() {
     const ad = A();
@@ -63,123 +88,284 @@
     ad.setEnds(f && f.i ? f.i : '', t && t.i ? t.i : '');     // '' = ese extremo no es un aeródromo (se limpia el panel)
   }
   function edited() {
-    saveRoute();
+    persist();
     syncEnds();
     renderAll();
     if (window.APP) window.APP.recalc();
+    emit('route', { sel });
   }
-  function add(p, at) {
-    if (at == null || at >= route.length) route.push(p); else route.splice(at, 0, p);
+  // Todo cambio de la ruta pasa por aquí: guarda el estado anterior para «Deshacer»
+  function commit(next, text, o = {}) {
+    if (next === route && o.meta === undefined) return false;
+    hist.push(route, text, meta);
+    route = next;
+    if (o.meta !== undefined) meta = o.meta;
+    sel = o.sel !== undefined ? o.sel : (sel != null && sel < route.length ? sel : null);
+    if (!o.keepMoving) moving = null;
     edited();
+    emit('undo', { text });
+    return true;
   }
-  function addAerodrome(a, fly) {
-    if (a.lat == null || a.lon == null) return;
-    add(ptOf(a));
-    if (fly && map) map.panTo([a.lat, a.lon]);
-  }
-  // ---------- mapa ----------
-  function popupAD(a) {
-    const d = h('div', null, 'rt-pop');
-    d.append(h('b', `${a.i} · ${a.n}`));
-    const rw = (a.rw || []).map(r => r.a + (r.b ? '/' + r.b : '') + (r.l ? ' ' + nf(r.l) + ' m' : '')).join(' · ');
-    const meta = [a.c, a.el != null ? 'Elev. ' + nf(a.el) + ' ft' : '', a.uso === 'PVT' ? 'Privado' : a.uso === 'MIL' ? 'Militar' : a.uso === 'PUB' ? 'Público' : ''].filter(Boolean).join(' · ');
-    if (meta) d.append(h('small', meta));
-    if (rw) d.append(h('small', 'Pistas: ' + rw));
-    const fq = A() && A().freqText ? A().freqText(a) : '';
-    if (fq) d.append(h('small', fq, 'rt-fq'));
-    const b = h('button', '+ Agregar a la ruta', 'rt-pbtn'); b.type = 'button';
-    b.addEventListener('click', () => { addAerodrome(a, false); map.closePopup(); });
-    d.append(b);
-    return d;
-  }
-  function spans(lat, lon) {   // espacios que contienen el punto, de mayor a menor importancia
-    return ESP.filter(e => R.inside(e.g, lat, lon)).sort((x, y) => SEV.indexOf(x.tp) - SEV.indexOf(y.tp));
-  }
-  const limTxt = e => [e.inf, e.sup].filter(Boolean).join(' – ');
-  function spaceLine(e) {
-    const t = TYPES[e.tp], r = h('div', null, 'rt-sp'), dot = h('i'); dot.style.background = t.color;
-    const txt = h('span'); txt.append(h('b', e.nm), h('small', [limTxt(e), e.cl ? 'clase ' + e.cl : '', e.ap ? 'trazo aproximado' : ''].filter(Boolean).join(' · ')));
-    r.append(dot, txt);
-    if (e.nt) r.append(h('small', e.nt, 'rt-spn'));
-    return r;
-  }
-  function popupTap(ll) {
-    const d = h('div', null, 'rt-pop');
-    d.append(h('b', 'Punto del mapa'), h('small', fmtLL({ lat: ll.lat, lon: ll.lng })));
-    const here = spans(ll.lat, ll.lng);
-    if (here.length) { d.append(h('small', 'Espacios aéreos aquí:', 'rt-sh')); here.forEach(e => d.append(spaceLine(e))); }
-    else d.append(h('small', 'Sin espacios aéreos publicados en este punto.'));
-    const b = h('button', '+ Agregar punto a la ruta', 'rt-pbtn'); b.type = 'button';
-    b.addEventListener('click', () => { add({ lat: +ll.lat.toFixed(5), lon: +ll.lng.toFixed(5) }); map.closePopup(); });
-    d.append(b);
-    return d;
+  function undo() {
+    const e = hist.undo();
+    if (!e) return null;
+    route = P.normalize(e.pts); if (e.extra) meta = e.extra;
+    sel = null; moving = null;
+    edited(); emit('undo', { text: null });
+    return e;
   }
 
-  function createMap() {
-    map = L.map('rt_map', { center: [-33.45, -70.65], zoom: 10, zoomControl: true, preferCanvas: true, worldCopyJump: false });
-    map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a> · Espacios aéreos: AIP Chile (DGAC)');
-    map.createPane('esp').style.zIndex = 380;
-    map.createPane('vrc').style.zIndex = 420;
-    map.createPane('rutaPane').style.zIndex = 450;
-    map.on('click', e => {
-      const lp = $('rt_layers');
-      if (!lp.hidden) { lp.hidden = true; $('rt_layers_btn').setAttribute('aria-expanded', 'false'); return; }   // el primer toque solo cierra el panel de capas
-      tapPopup =L.popup({ maxWidth: 280, className: 'rt-popup' }).setLatLng(e.latlng).setContent(popupTap(e.latlng)).openOn(map); });
-    const lbl = () => { const c = map.getContainer(); c.classList.toggle('rt-z-low', map.getZoom() < 10); c.classList.toggle('rt-z-vrc', map.getZoom() >= 11); };   // las altitudes de las rutas visuales solo se rotulan con zoom cercano
-    map.on('zoomend', lbl); lbl();
-    setBase(cfg.base || 'osm');
-    drawSpaces(); drawAerodromes(); drawCanales();
-    Object.keys(groupLayers).forEach(g => applyGroup(g));
-    renderRoute();
-    if (route.length) { fitRoute(); } fitted = true;
+  // ---------- operaciones sobre la ruta ----------
+  const ops = {
+    insert(p, idx, text) {
+      const at = Math.max(0, Math.min(route.length, idx == null ? route.length : idx)), n = P.insertAt(route, p, at);
+      if (n === route) return -1;
+      commit(n, text || `Agregaste «${label(n[at], at)}»`, { sel: at });
+      setTimeout(ensureVisible, 80);              // después de que se cierre la ficha: así no cuenta como espacio tapado
+      return at;
+    },
+    insertMany(pts, idx, text) {
+      let n = route, at = Math.max(0, Math.min(route.length, idx == null ? route.length : idx));
+      pts.forEach((p, k) => { n = P.insertAt(n, p, at + k); });
+      if (n === route) return -1;
+      commit(n, text, { sel: at + pts.length - 1 }); setTimeout(ensureVisible, 80); return at;
+    },
+    remove(i) { if (!route[i]) return false; return commit(P.removeAt(route, i), `Quitaste «${label(route[i], i)}»`, { sel: route.length > 1 ? Math.min(i, route.length - 2) : null }); },
+    moveBy(i, d) { const j = i + d, n = P.moveTo(route, i, j); if (n === route) return false; return commit(n, `Moviste «${label(route[i], i)}» a la posición ${j + 1}`, { sel: j }); },
+    rename(i, name) { const n = P.renameAt(route, i, name); if (n === route) return false; return commit(n, `Renombraste «${label(route[i], i)}»`, { sel: i }); },
+    setCoords(i, lat, lon) { const n = P.setCoordsAt(route, i, lat, lon); if (n === route) return false; return commit(n, `Moviste «${label(route[i], i)}»`, { sel: i }); },
+    edit(i, ch) {
+      const p = route[i]; if (!p || P.official(p)) return false;
+      const q = { ...p }; if (ch.lat != null) q.lat = ch.lat; if (ch.lon != null) q.lon = ch.lon;
+      if (ch.nm !== undefined) { const nm = P.clean(ch.nm); if (nm) q.nm = nm; else delete q.nm; }
+      if (ch.id !== undefined) q.id = ch.id;
+      const np = P.point(q); if (!np || P.sameRoute([np], [p])) return false;
+      const n = route.slice(); n[i] = np;
+      return commit(n, `Editaste «${label(np, i)}»`, { sel: i });
+    },
+    personalCopy(i) { const n = P.personalCopyAt(route, i); if (n === route) return false; return commit(n, `Creaste una copia propia de «${label(route[i], i)}»`, { sel: i }); },
+    reverse() { if (route.length < 2) return false; return commit(P.reverse(route), 'Invertiste la ruta', { sel: sel == null ? null : route.length - 1 - sel }); },
+    clear() { if (!route.length) return false; return commit([], 'Borraste la ruta', { sel: null, meta: { id: null, nm: '' } }); },
+    replace(pts, text, m) { return commit(P.normalize(pts), text, { sel: null, meta: m || { id: null, nm: '' } }); },
+  };
+
+  // ---------- rutas guardadas ----------
+  function writeSaved(list) { if (!store.set(P.KEYS.saved, { v: 1, items: list })) return false; saved = list; emit('saved', {}); return true; }
+  const saveApi = {
+    // asNew = guardar como ruta nueva aunque el borrador venga de una guardada
+    save(name, asNew) {
+      const r = P.saveRoute(saved, { id: asNew ? null : meta.id, nm: name, pts: route });
+      if (!r.item) return { ok: false, err: r.err, dupId: r.dupId };
+      if (!writeSaved(r.list)) return { ok: false, err: STORE_ERR };
+      meta = { id: r.item.id, nm: r.item.nm }; persist(); emit('saved', {});
+      return { ok: true, item: r.item };
+    },
+    open(id) {
+      const r = saved.find(x => x.id === id); if (!r) return false;
+      commit(clone(r.pts), `Abriste «${r.nm}»`, { sel: null, meta: { id: r.id, nm: r.nm } });
+      fitRoute(); return true;
+    },
+    duplicate(id) { const r = P.duplicateRoute(saved, id); if (!r.item) return null; return writeSaved(r.list) ? r.item : null; },
+    rename(id, nm) { const r = P.renameRoute(saved, id, nm); if (r.err) return { ok: false, err: r.err }; if (!writeSaved(r.list)) return { ok: false, err: STORE_ERR }; if (meta.id === id) { meta = { id, nm: P.clean(nm) }; persist(); } return { ok: true }; },
+    remove(id) {
+      const item = saved.find(x => x.id === id); if (!item) return null;
+      if (!writeSaved(P.deleteRoute(saved, id))) return null;
+      if (meta.id === id) { meta = { id: null, nm: '' }; persist(); }
+      return item;
+    },
+    restore(item) { if (saved.some(x => x.id === item.id)) return true; return writeSaved([item, ...saved]); },
+    dirty() { const r = meta.id && saved.find(x => x.id === meta.id); return r ? !P.sameRoute(route, r.pts) : route.length > 0; },
+  };
+
+  // ---------- waypoints propios ----------
+  function writeLib(list) { if (!store.set(P.KEYS.lib, { v: 1, items: list })) return false; lib = list; drawLib(); emit('lib', {}); return true; }
+  const libApi = {
+    add(w) { const r = P.addWpt(lib, w); if (!r.item) return { ok: false, err: r.err, dupId: r.dupId }; return writeLib(r.list) ? { ok: true, item: r.item } : { ok: false, err: STORE_ERR }; },
+    edit(id, ch) { const r = P.editWpt(lib, id, ch); if (r.err) return { ok: false, err: r.err }; return writeLib(r.list) ? { ok: true } : { ok: false, err: STORE_ERR }; },
+    remove(id) { const w = lib.find(x => x.id === id); if (!w) return null; return writeLib(P.removeWpt(lib, id)) ? w : null; },
+    restore(w) { if (lib.some(x => x.id === w.id)) return true; return writeLib([w, ...lib]); },
+  };
+
+  // ---------- respaldo ----------
+  const backup = {
+    json() { return JSON.stringify(P.exportData({ draft: route, saved, lib }), null, 1); },
+    preview(text) { return P.parseImport(text); },
+    apply(parsed, useDraft) {
+      const m = P.mergeImport({ rutas: saved, waypoints: lib }, parsed.data);
+      if (!writeSaved(m.rutas)) return { ok: false, err: STORE_ERR };
+      if (!writeLib(m.waypoints)) return { ok: false, err: STORE_ERR };
+      if (useDraft && parsed.data.ruta.length) commit(parsed.data.ruta, 'Importaste una ruta', { sel: null, meta: { id: null, nm: '' } });
+      return { ok: true, ...m };
+    },
+  };
+
+  // ---------- mapa ----------
+  const groupOn = g => (g in cfg.layers) ? !!cfg.layers[g] : !!VISTAS.simple[g];
+  function vista() {
+    for (const [k, set] of Object.entries(VISTAS)) if (GROUPS.every(g => (groupOn(g.id) ? 1 : 0) === (set[g.id] ? 1 : 0))) return k;
+    return 'custom';
+  }
+  function saveCfg() { store.set(LS_MAP, cfg); }
+  function applyGroup(g) {
+    const lg = groupLayers[g]; if (!lg || !map) return;
+    if (groupOn(g)) { if (!map.hasLayer(lg)) lg.addTo(map); } else if (map.hasLayer(lg)) map.removeLayer(lg);
+  }
+  function setGroup(g, on) { cfg.layers[g] = !!on; saveCfg(); applyGroup(g); scheduleDeclutter(); emit('layers', {}); }
+  function setVista(v) {
+    const set = VISTAS[v]; if (!set) return;
+    GROUPS.forEach(g => { cfg.layers[g.id] = !!set[g.id]; });
+    saveCfg(); GROUPS.forEach(g => applyGroup(g.id)); scheduleDeclutter(); emit('layers', {});
   }
   function setBase(id) {
-    cfg.base = id; store.set(LS_MAP, cfg);
+    cfg.base = id; saveCfg();
+    if (!map) return;
     if (baseLayer) { map.removeLayer(baseLayer); baseLayer = null; }
     if (BASES[id]) { baseLayer = BASES[id](); baseLayer.addTo(map); }
     map.getContainer().classList.toggle('rt-nobase', !BASES[id]);
   }
-  const groupOn = g => (cfg.layers && g in cfg.layers) ? !!cfg.layers[g] : true;
-  function applyGroup(g) {
-    const lg = groupLayers[g]; if (!lg) return;
-    if (groupOn(g)) { if (!map.hasLayer(lg)) lg.addTo(map); } else if (map.hasLayer(lg)) map.removeLayer(lg);
+  const hiddenAir = () => GROUPS.filter(g => g.air && !groupOn(g.id)).map(g => g.label);
+
+  // Zonas del mapa tapadas por controles flotantes: arriba el buscador; el panel «Mi ruta» abajo (móvil) o a la derecha (escritorio);
+  // la ficha inferior; y la columna de controles redondos. Los encuadres y «dejar a la vista» las descuentan.
+  const shownEl = e => { if (!e || e.hidden) return false; const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden'; };
+  function pads() {
+    const o = { t: 0, b: 0, l: 0, r: 0 };
+    if (!map) return o;
+    const m = map.getContainer().getBoundingClientRect(), W = m.width, H = m.height, q = s => document.querySelector('#rt_plan ' + s);
+    const top = q('.rt-top'); if (shownEl(top)) { const r = top.getBoundingClientRect(); o.t = Math.max(0, Math.min(r.bottom - m.top, H * 0.5)); }
+    const side = (e, flat) => {                                   // panel o columna: pegado a la derecha, a la izquierda o abajo
+      if (!shownEl(e)) return; const r = e.getBoundingClientRect();
+      if (r.width < W * 0.6 && r.left > m.left + W * 0.5) o.r = Math.max(o.r, Math.min(m.right - r.left, W * 0.7));
+      else if (r.width < W * 0.6 && r.right < m.left + W * 0.5 && flat) o.l = Math.max(o.l, Math.min(r.right - m.left, W * 0.7));
+      else if (!flat) o.b = Math.max(o.b, Math.min(m.bottom - r.top, H * 0.7));
+    };
+    side($('rt_panel'), false); side(q('.rt-tools'), true);
+    const fab = q('.rt-addfab'); if (shownEl(fab)) { const r = fab.getBoundingClientRect(); o.b = Math.max(o.b, Math.min(m.bottom - r.top + 6, H * 0.7)); }   // el botón «Añadir punto» también tapa
+    const sh = $('rt_sheet');                                     // ficha: en el móvil ocupa el ancho y tapa abajo; en escritorio es una tarjeta a la izquierda y tapa ese costado
+    if (shownEl(sh)) {
+      const r = sh.getBoundingClientRect();
+      if (r.width < W * 0.6) { if (r.left <= m.left + W * 0.5) o.l = Math.max(o.l, Math.min(r.right - m.left, W * 0.7)); }
+      else if (r.left <= m.left + W * 0.6) o.b = Math.max(o.b, Math.min(m.bottom - r.top, H * 0.7));
+    }
+    return o;
+  }
+  const fitOpts = extra => { const p = pads(); return { paddingTopLeft: [Math.max(36, p.l + 12), p.t + 30], paddingBottomRight: [Math.max(40, p.r + 8), p.b + 34], maxZoom: 13, ...extra }; };
+  function fitRoute(extra) {
+    if (!map || !route.length) return;
+    autoFit = true;
+    if (route.length === 1) { map.setView([route[0].lat, route[0].lon], Math.max(map.getZoom(), 11), { animate: !(extra && extra.animate === false) }); return; }
+    map.fitBounds(L.latLngBounds(route.map(p => [p.lat, p.lon])), fitOpts(extra));
+  }
+  // Tras agregar puntos: si alguno quedó fuera del área libre del mapa (o bajo los controles), se encuadra toda la ruta
+  function ensureVisible() {
+    if (!map || !route.length) return;
+    const s = map.getSize(), p = pads(), t = p.t + 24, bt = p.b + 24, lf = Math.max(24, p.l + 8), rt = Math.max(40, p.r + 8);
+    if (route.some(pt => { const c = map.latLngToContainerPoint([pt.lat, pt.lon]); return c.x < lf || c.x > s.x - rt || c.y < t || c.y > s.y - bt; })) fitRoute();
+  }
+  // Deja a la vista un punto aunque la ficha o los controles lo tapen
+  function reveal(lat, lon) {
+    if (!map) return;
+    const p = pads();
+    map.panInside([lat, lon], { paddingTopLeft: [Math.max(40, p.l + 12), p.t + 30], paddingBottomRight: [Math.max(70, p.r + 12), p.b + 30], animate: true });
+  }
+
+  let tapTimer = 0, autoFit = false, svgHit = {};
+  // Zona de toque de una línea dibujada en el canvas: un trazo ancho e invisible (SVG) que sí recibe el dedo
+  function hitLine(ll, pane, onClick) {
+    const l = L.polyline(ll, { pane, renderer: svgHit[pane], weight: 26, opacity: 0, interactive: true, bubblingMouseEvents: false });
+    l.on('click', onClick); return l;
+  }
+  function createMap() {
+    map = L.map('rt_map', { center: [-33.45, -70.65], zoom: 10, zoomControl: false, preferCanvas: true, worldCopyJump: false });
+    L.control.zoom({ position: 'topright', zoomInTitle: 'Acercar', zoomOutTitle: 'Alejar' }).addTo(map);
+    map.attributionControl.setPosition('bottomleft');
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a> · Espacios aéreos: AIP Chile (DGAC)');
+    map.createPane('esp').style.zIndex = 380;
+    map.createPane('vrc').style.zIndex = 420;
+    map.createPane('procPane').style.zIndex = 430;
+    map.createPane('adPane').style.zIndex = 435;                   // aeródromos y waypoints guardados: debajo de la ruta numerada
+    map.createPane('focPane').style.zIndex = 440;
+    svgHit = { vrc: L.svg({ pane: 'vrc', padding: 0.3 }), procPane: L.svg({ pane: 'procPane', padding: 0.3 }) };
+    map.createPane('rutaPane').style.zIndex = 450;
+    // un toque abre la ficha del lugar; si resulta ser el primer toque de un doble toque (zoom), no se abre
+    map.on('click', e => {
+      if (moving != null) return;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => emit('maptap', { lat: +e.latlng.lat.toFixed(5), lon: +e.latlng.lng.toFixed(5) }), 240);
+    });
+    map.on('dblclick zoomstart movestart', () => clearTimeout(tapTimer));
+    const zoomCls = () => { const c = map.getContainer(), z = map.getZoom(); c.classList.toggle('rt-z0', z < 9); c.classList.toggle('rt-z1', z >= 9 && z < 11); c.classList.toggle('rt-z-vrc', z >= 11); };
+    map.on('zoomend', () => { zoomCls(); scheduleDeclutter(); });
+    map.on('moveend', scheduleDeclutter);
+    zoomCls();
+    autoFit = route.length > 0;                      // la ruta encuadrada se mantiene encuadrada si el espacio cambia (panel, diseño) hasta que la persona mueve el mapa
+    ['pointerdown', 'wheel', 'keydown'].forEach(ev => map.getContainer().addEventListener(ev, () => { autoFit = false; }, { passive: true }));
+    let roT = 0;
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      if (!map) return;
+      const kb = document.body.classList.contains('rt-kb');       // con el teclado abierto el mapa no se mueve
+      map.invalidateSize({ pan: !kb && !autoFit });
+      clearTimeout(roT);
+      roT = setTimeout(() => { if (map && autoFit && !kb) fitRoute({ animate: false }); }, 150);   // encuadra con el tamaño final, no con los intermedios de la animación del panel
+      scheduleDeclutter();
+    }).observe($('rt_map'));
+    setBase(cfg.base || 'osm');
+    focusGroup = L.layerGroup().addTo(map);
+    drawSpaces(); drawAerodromes(); drawCanales(); drawLib(); drawProc();
+    Object.keys(groupLayers).forEach(applyGroup);
+    renderRoute();
+    if (route.length) fitRoute();
+    fitted = true;
+    emit('mapready', {});
   }
   function centroid(g) {
     if (g.c) return g.c;
     const n = g.r.length; return [g.r.reduce((s, p) => s + p[0], 0) / n, g.r.reduce((s, p) => s + p[1], 0) / n];
   }
-  function shortLabel(e) {
-    const t = TYPES[e.tp];
-    return t.label || e.id.replace(/^SC-/, '');
-  }
+  const shortLabel = e => TYPES[e.tp].label || e.id.replace(/^SC-/, '');
   function drawSpaces() {
+    if (!map) return;
     ['tma', 'rec', 'ctl', 'zon'].forEach(g => { if (groupLayers[g]) groupLayers[g].clearLayers(); else groupLayers[g] = L.layerGroup(); });
     const sorted = ESP.slice().sort((a, b) => TYPES[a.tp].z - TYPES[b.tp].z);
     for (const e of sorted) {
       const t = TYPES[e.tp]; if (!t) continue;
-      const st = { pane: 'esp', interactive: false, color: t.color, weight: t.w, fillColor: t.color, fillOpacity: t.fill, opacity: 0.9, dashArray: (e.ap ? '4 4' : t.dash) || null };
+      const st = { pane: 'esp', interactive: false, color: t.color, weight: t.w, fillColor: t.color, fillOpacity: t.fill, opacity: 0.7, dashArray: (e.ap ? '4 4' : t.dash) || null };
       const lyr = e.g.r ? L.polygon(e.g.r, st) : L.circle(e.g.c, { ...st, radius: e.g.nm * 1852 });
       groupLayers[t.group].addLayer(lyr);
       if (e.tp !== 'TMA' && e.tp !== 'ATZ') {
-        const c = centroid(e.g), ic = L.divIcon({ className: 'rt-sl', html: h('span', shortLabel(e)), iconSize: [0, 0] });
-        ic.options.html.style.color = t.color;
-        groupLayers[t.group].addLayer(L.marker(c, { icon: ic, interactive: false, keyboard: false, pane: 'esp' }));
+        const sp = h('span', shortLabel(e)); sp.style.color = t.color;
+        groupLayers[t.group].addLayer(L.marker(centroid(e.g), { icon: L.divIcon({ className: 'rt-sl', html: sp, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'esp' }));
       }
     }
   }
   function drawAerodromes() {
     if (!A() || !map) return;
     if (!groupLayers.ad) groupLayers.ad = L.layerGroup();
-    groupLayers.ad.clearLayers(); adMarkers = [];
+    groupLayers.ad.clearLayers(); adMarkers = []; adEls = {};
     for (const a of A().all()) {
       if (a.lat == null || a.lon == null) continue;
       const el = h('div', null, 'rt-ad t-' + (a.t || 'AD') + ' u-' + String(a.uso || 'PUB').replace('/', '-'));
       el.append(h('i'), h('span', a.i, 'rt-lbl'));
-      const m = L.marker([a.lat, a.lon], { icon: L.divIcon({ className: 'rt-adw', html: el, iconSize: [0, 0] }), keyboard: true, title: a.i + ' ' + a.n, riseOnHover: true });
-      m.bindPopup(() => popupAD(a), { maxWidth: 280, className: 'rt-popup' });
+      adEls[a.i] = el;
+      const m = L.marker([a.lat, a.lon], { icon: L.divIcon({ className: 'rt-adw', html: el, iconSize: [0, 0] }), pane: 'adPane', keyboard: true, title: a.i + ' ' + a.n, riseOnHover: true, bubblingMouseEvents: false });
+      m.on('click', () => { if (moving == null) emit('mapad', { ad: a }); });
       groupLayers.ad.addLayer(m); adMarkers.push(m);
     }
-    applyGroup('ad');
+    applyGroup('ad'); markInRoute();
+  }
+  function markInRoute() { const on = new Set(route.filter(p => p.i).map(p => p.i)); for (const [k, el] of Object.entries(adEls)) el.classList.toggle('inroute', on.has(k)); }
+
+  // waypoints propios guardados
+  function drawLib() {
+    if (!map) return;
+    if (!groupLayers.wp) groupLayers.wp = L.layerGroup(); else groupLayers.wp.clearLayers();
+    for (const w of lib) {
+      const el = h('div', null, 'rt-lw'); el.append(h('i'), h('span', w.nm));
+      const m = L.marker([w.lat, w.lon], { icon: L.divIcon({ className: 'rt-lww', html: el, iconSize: [0, 0] }), pane: 'adPane', keyboard: true, title: w.nm, bubblingMouseEvents: false });
+      m.on('click', () => { if (moving == null) emit('maplib', { w }); });
+      groupLayers.wp.addLayer(m);
+    }
+    applyGroup('wp'); scheduleDeclutter();
   }
 
   // ---------- rutas visuales (trazado de las cartas VRC ENR 7.9 / 7.10) ----------
@@ -188,75 +374,229 @@
   const pathNm = pts => { let s = 0; for (let i = 1; i < pts.length; i++) s += R.inv(llo(pts[i - 1]), llo(pts[i])).nm; return s; };
   function vrcInfo(it) {
     const r = R.inv(llo(it.p[0]), llo(it.p[it.p.length - 1]));
-    return { len: pathNm(it.p), brg: r.brg, chord: r.nm, mag: R.mod360(r.brg - num('ru_var')) };
+    return { len: pathNm(it.p), brg: r.brg, chord: r.nm, mag: magOf(r.brg) };
   }
   const vrcName = it => `${it.t === 'S' ? 'Salida' : 'Llegada'} visual · carta VRC-${it.ch}`;
   const vrcEnds = it => it.desde && it.hasta && it.desde.i === it.hasta.i ? `vuelta junto a ${it.desde.i}` : `${it.desde ? it.desde.i : 'punto en el mapa'} → ${it.hasta ? it.hasta.i : 'punto en el mapa'}`;
   // Douglas-Peucker (plano local, en NM): deja pocos puntos de giro para volarlos y que el planificador dé rumbo por tramo
   function simplify(pts, tolNm, maxN) {
-    const k = Math.cos(pts[0][0] * Math.PI / 180), P = pts.map(q => [q[1] * k * 60, q[0] * 60]);
+    const k = Math.cos(pts[0][0] * Math.PI / 180), Q = pts.map(q => [q[1] * k * 60, q[0] * 60]);
     const dist = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
-    let tol = tolNm, keep = new Set([0, P.length - 1]);
+    let tol = tolNm, keep = new Set([0, Q.length - 1]);
     for (let g = 0; g < 14; g++) {
-      keep = new Set([0, P.length - 1]);
-      const rec = (i, j) => { let m = -1, mi = -1; for (let q = i + 1; q < j; q++) { const d = dist(P[q], P[i], P[j]); if (d > m) { m = d; mi = q; } } if (m > tol) { keep.add(mi); rec(i, mi); rec(mi, j); } };
-      rec(0, P.length - 1);
+      keep = new Set([0, Q.length - 1]);
+      const rec = (i, j) => { let m = -1, mi = -1; for (let q = i + 1; q < j; q++) { const d = dist(Q[q], Q[i], Q[j]); if (d > m) { m = d; mi = q; } } if (m > tol) { keep.add(mi); rec(i, mi); rec(mi, j); } };
+      rec(0, Q.length - 1);
       if (keep.size <= maxN) break;
       tol *= 1.6;
     }
     return [...keep].sort((a, b) => a - b).map(i => pts[i]);
   }
-  function popupVrc(it) {
-    const d = h('div', null, 'rt-pop'), i = vrcInfo(it);
-    d.append(h('b', vrcName(it)), h('small', vrcEnds(it)));
-    d.append(h('small', `Trazo de ${nf(i.len, 1)} NM. Del inicio al final: rumbo ${pad3(i.brg)}° verdadero (${pad3(i.mag)}° magnético), ${nf(i.chord, 1)} NM en línea recta.`));
-    d.append(h('small', 'Dibujo de la carta, referencial: confirma altitudes, comunicaciones y puntos en AIP ENR 7.1 a 7.8.', 'rt-spn'));
-    const b = h('button', 'Usar este trazado en mi ruta', 'rt-pbtn'); b.type = 'button';
-    b.addEventListener('click', () => { useVrc(it); map.closePopup(); });
-    d.append(b);
-    return d;
+  // Rutas visuales de ENR 7.1 a 7.8: líneas finas con los puntos de referencia que cita el AIP (cerros, estadio, parques…).
+  // Las posiciones salen de los símbolos de las cartas VRC (referenciales, ~1 km). Por defecto solo se dibujan las del origen y el destino de la ruta.
+  let vrcKey = '';
+  const vrcAll = () => !!cfg.vrcAll;
+  const vrcKeyNow = () => {
+    const n = route.length;
+    return [n ? route[0].i : '', n > 1 ? route[n - 1].i : '', n > 1 ? Math.round(R.inv(route[0], route[1]).brg) : '', n > 1 ? Math.round(R.inv(route[n - 1], route[n - 2]).brg) : '', vrcAll() ? 1 : 0, RV.rutas.length, Object.keys(REF).length, PROC ? 1 : 0].join('|');
+  };
+  const rvTitle = r => `${r.grupo}${r.titulo ? ' · ' + r.titulo : ''}`;
+  function rvPts(r) {
+    const out = [];
+    for (const id of (r.trz || [])) {
+      let q = null;
+      if (/^SC[A-Z]{2}$/.test(id)) { const a = A() && A().get ? A().get(id) : null; if (a && a.lat != null) q = { lat: a.lat, lon: a.lon, name: a.i, full: a.n, arp: true, i: a.i }; }
+      else if (REF[id]) q = { lat: REF[id].lat, lon: REF[id].lon, name: REF[id].c, full: REF[id].n, ref: id, kind: REF[id].t };
+      else if (RV.puntos[id]) { const p = RV.puntos[id]; q = { lat: p.lat, lon: p.lon, name: p.n, full: p.d, pub: id }; }
+      if (q) out.push(q);
+    }
+    // una salida que el AIP describe «desde» el aeródromo parte de TU origen; una llegada termina en TU destino (solo si el aeródromo la sirve)
+    const adAt = code => { const a = A() && A().get ? A().get(code) : null; return a && a.lat != null ? { lat: a.lat, lon: a.lon, name: a.i, full: a.n, arp: true, i: a.i } : null; };
+    const o = route.length ? route[0].i : null, d = route.length > 1 ? route[route.length - 1].i : null;
+    if (r.tp === 'S' && out.length && !out[0].arp && o && (r.ads || []).includes(o)) { const q = adAt(o); if (q) out.unshift(q); }
+    if (r.tp === 'L' && out.length && !out[out.length - 1].arp && d && (r.ads || []).includes(d)) { const q = adAt(d); if (q) out.push(q); }
+    return out;
   }
-  function drawCanales() {
+  // Por defecto: las salidas del origen y las llegadas al destino que sirven al rumbo de tu ruta (cada ruta del AIP trae su rango de rumbos)
+  const inRng = (b, r) => !r || (r[0] <= r[1] ? b >= r[0] && b <= r[1] : b >= r[0] || b <= r[1]);
+  function rvVisible() {
+    const n = route.length, o = n ? route[0].i : null, d = n > 1 ? route[n - 1].i : null;
+    const outB = n > 1 ? R.inv(route[0], route[1]).brg : null, inB = n > 1 ? R.inv(route[n - 1], route[n - 2]).brg : null;
+    return RV.rutas.filter(r => r.trz && (vrcAll()
+      || (r.tp === 'S' && o && r.ads.includes(o) && (outB == null || inRng(outB, r.rng)))
+      || (r.tp === 'L' && d && r.ads.includes(d) && (inB == null || inRng(inB, r.rng)))));
+  }
+  // punta de flecha pequeña casi al final de la ruta: indica el sentido sin tapar el mapa
+  function dirMark(a, b, col) {
+    const r = R.inv(a, b), at = R.between(a, b, 0.78), el = h('div', null, 'rt-vd');
+    el.style.setProperty('--c', col); el.style.transform = `rotate(${r.brg}deg)`;
+    return L.marker([at.lat, at.lon], { pane: 'vrc', interactive: false, keyboard: false, icon: L.divIcon({ className: 'rt-vdw', html: el, iconSize: [0, 0] }) });
+  }
+  function drawVrc() {
     if (!map) return;
-    if (groupLayers.vrc) groupLayers.vrc.clearLayers(); else groupLayers.vrc = L.layerGroup();
-    vrcLayers = {};
-    const g = groupLayers.vrc;
-    for (const it of CAN.items) {
-      const col = VRC_COL[it.t];
-      if (it.k === 'canal') g.addLayer(L.polyline(it.p, { pane: 'vrc', interactive: false, color: col, weight: 1.6, opacity: 0.6, dashArray: '6 5' }));
-      else if (it.k === 'punta') g.addLayer(L.polygon(it.p, { pane: 'vrc', interactive: false, color: col, weight: 1, fillColor: col, fillOpacity: 0.95 }));
-      else {
-        const ln = L.polyline(it.p, { pane: 'vrc', color: col, weight: it.k === 'ruta' ? 4 : 3, opacity: 0.85, lineCap: 'round', interactive: it.k === 'ruta', bubblingMouseEvents: false });
-        if (it.k === 'ruta') { ln.bindPopup(() => popupVrc(it), { maxWidth: 280, className: 'rt-popup' }); vrcLayers[it.id] = ln; }
-        g.addLayer(ln);
-      }
+    const g = groupLayers.vrc || (groupLayers.vrc = L.layerGroup()); g.clearLayers();
+    for (const r of rvVisible()) {
+      const pts = rvPts(r); if (pts.length < 2) continue;
+      const ll = pts.map(q => [q.lat, q.lon]), col = VRC_COL[r.tp] || VRC_COL.X;
+      g.addLayer(L.polyline(ll, { pane: 'vrc', color: '#ffffff', weight: 4.2, opacity: 0.8, interactive: false, lineJoin: 'round', lineCap: 'round' }));
+      g.addLayer(L.polyline(ll, { pane: 'vrc', color: col, weight: 1.8, opacity: 0.95, interactive: false, lineJoin: 'round', lineCap: 'round' }));
+      g.addLayer(hitLine(ll, 'vrc', () => { if (moving == null) emit('maprv', { r }); }));
+      g.addLayer(dirMark(pts[pts.length - 2], pts[pts.length - 1], col));
     }
-    for (const l of CAN.labels) g.addLayer(L.marker(l.p, { pane: 'vrc', interactive: false, keyboard: false, icon: L.divIcon({ className: 'rt-vlw', html: h('span', l.t, 'rt-vl'), iconSize: [0, 0] }) }));
-    // puntos geográficos publicados en ENR 7.7 (coordenadas del AIP)
-    for (const [k, p] of Object.entries(RV.puntos)) {
-      const el = h('span', null, 'rt-pp'); el.append(h('i'), document.createTextNode(p.n));
-      const m = L.marker([p.lat, p.lon], { pane: 'vrc', keyboard: false, title: p.n, icon: L.divIcon({ className: 'rt-ppw', html: el, iconSize: [0, 0] }) });
-      m.bindPopup(() => {
-        const d = h('div', null, 'rt-pop');
-        d.append(h('b', `${p.n} (punto ${k})`), h('small', p.d), h('small', p.dms), h('small', 'Punto geográfico publicado en AIP Vol. I, ENR 7.7.', 'rt-spn'));
-        const b = h('button', '+ Agregar a la ruta', 'rt-pbtn'); b.type = 'button';
-        b.addEventListener('click', () => { add({ lat: p.lat, lon: p.lon, w: p.n }); map.closePopup(); });
-        d.append(b); return d;
-      }, { maxWidth: 280, className: 'rt-popup' });
+    // referencias con nombre (cerros, estadio, Centro de Justicia, Ex Cerrillos…): siempre a la vista como orientación, aunque la ruta del AIP no esté dibujada
+    const marks = [];
+    Object.entries(REF).forEach(([id, x]) => marks.push({ lat: x.lat, lon: x.lon, name: x.c, full: x.n, ref: id, kind: x.t }));
+    Object.entries(RV.puntos || {}).forEach(([id, p]) => marks.push({ lat: p.lat, lon: p.lon, name: p.n, full: p.d, pub: id }));
+    marks.forEach(q => {
+      const el = h('div', null, 'rt-rf k-' + (q.pub ? 'pub' : q.kind || 'lugar')); el.append(h('i'), h('span', q.name));
+      const m = L.marker([q.lat, q.lon], { pane: 'vrc', keyboard: true, title: (q.full || q.name) + (q.pub ? ' (punto publicado, ENR 7.7)' : ' (posición referencial)'), bubblingMouseEvents: false, icon: L.divIcon({ className: 'rt-rfw', html: el, iconSize: [0, 0] }) });
+      m.on('click', () => { if (moving != null) return; if (q.pub) emit('mappub', { k: q.pub, p: RV.puntos[q.pub] }); else emit('mapref', { id: q.ref, ref: REF[q.ref] }); });
       g.addLayer(m);
-    }
-    applyGroup('vrc');
+    });
+    vrcKey = vrcKeyNow();
+    applyGroup('vrc'); scheduleDeclutter();
   }
-  // Pone el trazado como puntos de giro de la ruta (el primero/último, si caen junto a un aeródromo, pasan a ser ese aeródromo)
+  // Trazado original de las cartas (flechas y bandas), reducido a líneas finas punteadas y apagado por defecto
+  function drawCarta() {
+    if (!map) return;
+    const g = groupLayers.carta || (groupLayers.carta = L.layerGroup()); g.clearLayers();
+    for (const it of CAN.items) {
+      if (it.k !== 'ruta' && it.k !== 'flecha' && it.k !== 'canal') continue;
+      g.addLayer(L.polyline(it.p, { pane: 'vrc', interactive: false, color: VRC_COL[it.t], weight: 1.1, opacity: it.k === 'canal' ? 0.45 : 0.7, dashArray: '2 5', lineJoin: 'round' }));
+    }
+    applyGroup('carta');
+  }
+  function drawCanales() { drawVrc(); drawCarta(); }
+  function setVrcAll(on) { cfg.vrcAll = !!on; saveCfg(); drawVrc(); drawProc(); emit('layers', {}); }
+
+  // ---------- procedimientos de Peldehue y La Victoria (ENR 7.17 a 7.24) ----------
+  const PROC_COL = { S: '#0a9a3a', L: '#e0222d' };
+  function procPts(pr) {
+    if (!PROC) return [];
+    return pr.pts.map(k => {
+      if (k[0] === '@') { const ad = PROC.ads[k.slice(1)]; return { lat: ad.arp[0], lon: ad.arp[1], name: k.slice(1), arp: true }; }
+      const f = PROC.fijos[k]; return { lat: f.lat, lon: f.lon, name: f.corto || f.n, full: f.n, fix: k, calc: true };
+    });
+  }
+  function legsInfo(pts) {
+    const out = []; let total = 0;
+    for (let i = 1; i < pts.length; i++) { const r = R.inv(pts[i - 1], pts[i]); total += r.nm; out.push({ a: pts[i - 1].name || label(pts[i - 1], i - 1), b: pts[i].name || label(pts[i], i), nm: r.nm, tc: r.brg, mc: magOf(r.brg) }); }
+    return { legs: out, total };
+  }
+  function drawProc() {
+    if (!map || !PROC) return;
+    ['proc', 'zi'].forEach(g => { if (groupLayers[g]) groupLayers[g].clearLayers(); else groupLayers[g] = L.layerGroup(); });
+    const gp = groupLayers.proc, seen = new Set(), used = new Set();
+    const o = route.length ? route[0].i : null, d = route.length > 1 ? route[route.length - 1].i : null;
+    const shown = pr => vrcAll() || (pr.tp === 'S' && pr.ad === o) || (pr.tp === 'L' && pr.ad === d);
+    for (const pr of PROC.procs) {
+      if (!shown(pr)) continue;
+      const pts = procPts(pr); if (pts.length < 2) continue;
+      const ll = pts.map(q => [q.lat, q.lon]);
+      pts.forEach(q => { if (q.fix) used.add(q.fix); });
+      gp.addLayer(L.polyline(ll, { pane: 'procPane', color: '#ffffff', weight: 4, opacity: 0.7, interactive: false, lineJoin: 'round' }));
+      gp.addLayer(L.polyline(ll, { pane: 'procPane', color: PROC_COL[pr.tp], weight: 1.9, opacity: 0.95, dashArray: '5 5', lineCap: 'butt', lineJoin: 'round', interactive: false }));
+      gp.addLayer(hitLine(ll, 'procPane', () => { if (moving == null) emit('mapproc', { proc: pr }); }));
+    }
+    for (const [k, f] of Object.entries(PROC.fijos)) {
+      if (seen.has(k) || !used.has(k)) continue; seen.add(k);
+      const el = h('div', null, 'rt-fx'); el.append(h('i'), h('span', f.corto || f.n));
+      const m = L.marker([f.lat, f.lon], { pane: 'procPane', icon: L.divIcon({ className: 'rt-fxw', html: el, iconSize: [0, 0] }), keyboard: true, title: f.n + ' (posición calculada)', bubblingMouseEvents: false });
+      m.on('click', () => { if (moving == null) emit('mapfix', { id: k, fix: f }); });
+      gp.addLayer(m);
+    }
+    for (const z of PROC.zonas) {
+      groupLayers.zi.addLayer(L.polygon(z.r, { pane: 'esp', interactive: false, color: '#b45309', weight: 1.6, fillColor: '#b45309', fillOpacity: 0.07, dashArray: '5 4' }));
+      const sp = h('span', z.id.replace('ZI-', 'Instr. ')); sp.style.color = '#92400e';
+      groupLayers.zi.addLayer(L.marker(centroid({ r: z.r }), { icon: L.divIcon({ className: 'rt-sl', html: sp, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'esp' }));
+    }
+    applyGroup('proc'); applyGroup('zi'); scheduleDeclutter();
+  }
+  const zonesAt = (lat, lon) => PROC ? PROC.zonas.filter(z => R.inside({ r: z.r }, lat, lon)) : [];
+
+  // Resalta un trazado con sus puntos con nombre y, en cada tramo, rumbo magnético y distancia (con independencia de las capas visibles)
+  function showFocus(spec) {
+    clearFocus();
+    if (!map || !spec.pts || spec.pts.length < 2) return null;
+    const col = spec.color || '#0b7285', ll = spec.pts.map(q => [q.lat, q.lon]);
+    focusGroup.addLayer(L.polyline(ll, { pane: 'focPane', color: '#fff', weight: 6, opacity: 0.92, interactive: false, lineJoin: 'round', lineCap: 'round' }));
+    focusGroup.addLayer(L.polyline(ll, { pane: 'focPane', color: col, weight: 3, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }));
+    spec.pts.forEach((q, i) => {
+      if (!q.name) return;
+      const el = h('div', null, 'rt-fx' + (q.arp ? ' arp' : '')); el.append(h('i'), h('span', q.name + (q.calc ? ' (calc.)' : '')));
+      focusGroup.addLayer(L.marker([q.lat, q.lon], { pane: 'focPane', interactive: false, keyboard: false, icon: L.divIcon({ className: 'rt-fxw', html: el, iconSize: [0, 0] }) }));
+    });
+    const info = legsInfo(spec.pts);
+    info.legs.forEach((lg, i) => {
+      const mid = R.between(spec.pts[i], spec.pts[i + 1], 0.5), el = h('div', `${pad3(lg.mc)}°M · ${nf(lg.nm, lg.nm < 10 ? 1 : 0)} NM`, 'rt-leg pr'); el.style.color = col;
+      focusGroup.addLayer(L.marker([mid.lat, mid.lon], { pane: 'focPane', interactive: false, keyboard: false, icon: L.divIcon({ className: 'rt-legw', html: el, iconSize: [0, 0] }) }));
+    });
+    focusInfo = { id: spec.id, title: spec.title, ...info };
+    map.getContainer().classList.add('rt-focusing');   // el resto de las rutas y referencias se atenúa para leer el trazado que se mira
+    autoFit = false;                                  // se mira otro trazado: el encuadre de la ruta ya no se repite solo
+    map.fitBounds(L.latLngBounds(ll), fitOpts({ maxZoom: 14 }));
+    scheduleDeclutter(); emit('focus', focusInfo);
+    return focusInfo;
+  }
+  function clearFocus() { if (map) map.getContainer().classList.remove('rt-focusing'); if (focusGroup) focusGroup.clearLayers(); const had = focusInfo; focusInfo = null; if (had) emit('focus', null); }
+  const showProc = pr => showFocus({ id: pr.id, title: `${pr.id} · ${pr.grupo}`, color: PROC_COL[pr.tp], pts: procPts(pr) });
+  function vrcPts(it) {
+    const s = simplify(it.p, 0.12, 12), ends = [it.desde && it.desde.i, it.hasta && it.hasta.i];
+    return s.map((q, i) => ({ lat: q[0], lon: q[1], name: i === 0 && ends[0] ? ends[0] : i === s.length - 1 && ends[1] ? ends[1] : '', arp: (i === 0 && ends[0]) || (i === s.length - 1 && ends[1]) ? true : undefined }));
+  }
+  const showVrc = it => showFocus({ id: it.id, title: `${vrcName(it)} · ${vrcEnds(it)}`, color: VRC_COL[it.t], pts: vrcPts(it) });
+  const showRv = r => showFocus({ id: r.id, title: rvTitle(r), color: VRC_COL[r.tp] || VRC_COL.X, pts: rvPts(r) });
+
+  // «Usar» un procedimiento: solo donde tiene sentido, sin cambiar el origen ni el destino sin avisar
+  function procUse(pr) {
+    const ad = pr.ad, arp = PROC && PROC.ads[ad]; if (!arp) return { ok: false, why: 'No hay datos.' };
+    const fix = procPts(pr).filter(q => q.fix).map(q => ({ lat: q.lat, lon: q.lon, w: q.name, c: true }));
+    const adPt = ptOf(A() && A().get(ad) ? A().get(ad) : { lat: arp.arp[0], lon: arp.arp[1], i: ad, n: arp.n });
+    const first = route[0], last = route.length > 1 ? route[route.length - 1] : null;
+    if (pr.tp === 'S') {
+      if (!route.length) return { ok: true, run: () => ops.insertMany([adPt, ...fix], 0, `Usaste «${pr.id}»`) };
+      if (first && first.i === ad) return { ok: true, run: () => ops.insertMany(fix, 1, `Usaste «${pr.id}»`) };
+      return { ok: false, why: `Disponible cuando tu origen es ${ad}.` };
+    }
+    if (last && last.i === ad) return { ok: true, run: () => ops.insertMany(fix, route.length - 1, `Usaste «${pr.id}»`) };
+    return { ok: false, why: `Disponible cuando tu destino es ${ad}.` };
+  }
+  // Pone el trazado de una carta VRC como puntos de giro de la ruta (el primero/último, si caen junto a un aeródromo, pasan a ser ese aeródromo)
   function useVrc(it) {
     const pts = simplify(it.p, 0.12, 12).map(q => ({ lat: +q[0].toFixed(5), lon: +q[1].toFixed(5) }));
     const a = A(), f = it.desde && a && a.get(it.desde.i), t = it.hasta && a && a.get(it.hasta.i);
     if (f && f.lat != null) pts[0] = ptOf(f);
     if (t && t.lat != null) pts[pts.length - 1] = ptOf(t);
     if (route.length && route[route.length - 1].i && pts[0].i === route[route.length - 1].i) pts.shift();
-    route.push(...pts);
-    edited(); showRoute();
+    ops.insertMany(pts, route.length, `Usaste «${vrcName(it)}»`);
+    showRoute();
   }
+  // «Usar» una ruta visual: sus puntos entran a la ruta (las salidas justo después del origen, las llegadas justo antes del destino); nunca cambia origen ni destino sin avisar
+  function rvUse(r) {
+    const all = rvPts(r), ads = r.ads || [], o = route.length ? route[0].i : null, d = route.length > 1 ? route[route.length - 1].i : null;
+    if (!all.length) return { ok: false, why: 'Esta ruta no tiene puntos con posición.' };
+    if (r.tp === 'S' && route.length && !(o && ads.includes(o))) return { ok: false, why: `Disponible cuando tu origen es ${ads.join(' o ')}.` };
+    if (r.tp === 'L' && route.length && !(d && ads.includes(d))) return { ok: false, why: `Disponible cuando tu destino es ${ads.join(' o ')}.` };
+    const pts = all.filter(q => !q.arp).map(q => ({ lat: +q.lat.toFixed(5), lon: +q.lon.toFixed(5), w: q.name, ...(q.pub ? {} : { c: true }) }));
+    if (!pts.length) return { ok: false, why: 'Esta ruta solo une aeródromos: no hay puntos que agregar.' };
+    const adPt = k => { const a = A() && A().get ? A().get(k) : null; return a && a.lat != null ? ptOf(a) : null; };
+    const text = `Usaste «${rvTitle(r)}»`;
+    return {
+      ok: true,
+      run: () => {
+        if (!route.length) {
+          const seq = [], f = r.trz[0], l = r.trz[r.trz.length - 1];
+          if (/^SC[A-Z]{2}$/.test(f) && adPt(f)) seq.push(adPt(f));
+          seq.push(...pts);
+          if (/^SC[A-Z]{2}$/.test(l) && adPt(l)) seq.push(adPt(l));
+          ops.insertMany(seq, 0, text);
+        } else if (r.tp === 'S') ops.insertMany(pts, 1, text);
+        else if (route.length >= 2) ops.insertMany(pts, route.length - 1, text);
+        else ops.insertMany(pts, route.length, text);
+      },
+    };
+  }
+  function useRv(r) { const u = rvUse(r); if (u.ok) { u.run(); showRoute(); } return u; }
   // Desde Información: lleva a la pestaña Ruta y encuadra la ruta nueva
   function showRoute() { if (window.APP) window.APP.go('ruta'); fitRoute(); }
   function vrcCands() {
@@ -264,41 +604,23 @@
     const o = route[0].i, d = route.length > 1 ? route[route.length - 1].i : null;
     return CAN.items.filter(it => it.k === 'ruta' && ((o && it.desde && it.desde.i === o) || (d && it.hasta && it.hasta.i === d)));
   }
-  function renderVrc() {
-    const box = $('rt_vrc'); if (!box) return;
-    box.replaceChildren();
-    const c = vrcCands();
-    box.hidden = !c.length;
-    if (!c.length) return;
-    box.append(h('h3', 'Rutas visuales desde tu origen', 'subhead'));
-    box.append(h('p', 'Trazados de las cartas VRC (AIP ENR 7.9 y 7.10) que parten de tu origen o llegan a tu destino. Son dibujos de la carta, referenciales: confirma altitudes, comunicaciones y puntos en AIP ENR 7.1 a 7.8.', 'hint'));
-    c.forEach(it => {
-      const i = vrcInfo(it), row = h('div', null, 'rt-vr'), dot = h('i'); dot.style.background = VRC_COL[it.t];
-      const tx = h('span'); tx.append(h('b', `${vrcName(it)} · ${vrcEnds(it)}`), h('small', `${nf(i.len, 1)} NM · rumbo ${pad3(i.mag)}° mag. de inicio a fin (${nf(i.chord, 1)} NM en línea recta)`));
-      const view = h('button', 'Ver', 'rt-ib'), use = h('button', 'Usar', 'rt-ib rt-use');
-      view.type = use.type = 'button';
-      view.addEventListener('click', () => {
-        if (window.APP) window.APP.go('ruta');                       // el mapa está en la pestaña Ruta
-        if (!map) return;
-        cfg.layers = { ...(cfg.layers || {}), vrc: true }; store.set(LS_MAP, cfg); applyGroup('vrc');
-        const ln = vrcLayers[it.id]; if (ln) { map.fitBounds(ln.getBounds(), { padding: [50, 50], maxZoom: 13 }); ln.openPopup(ln.getBounds().getCenter()); }
-      });
-      use.addEventListener('click', () => useVrc(it));
-      row.append(dot, tx, view, use); box.append(row);
-    });
+  // Rutas escritas en el AIP (ENR 7) que sirven a los aeródromos de la ruta
+  const rvFor = () => {
+    const o = route.length ? route[0].i : null, dst = route.length > 1 ? route[route.length - 1].i : null;
+    return RV.rutas.filter(r => (r.tp === 'S' && o && r.ads.includes(o)) || (r.tp === 'L' && dst && r.ads.includes(dst)) || ((r.tp === 'X' || r.tp === 'N') && ((o && r.ads.includes(o)) || (dst && r.ads.includes(dst)))));
+  };
+  // Procedimientos de Peldehue / La Victoria de los aeródromos de la ruta: salidas del origen, llegadas al destino
+  function procFor() {
+    if (!PROC) return [];
+    const o = route.length ? route[0].i : null, dst = route.length > 1 ? route[route.length - 1].i : null;
+    return PROC.procs.filter(pr => (pr.tp === 'S' && pr.ad === o) || (pr.tp === 'L' && pr.ad === dst));
   }
 
-  // ---------- texto de las rutas visuales del AIP (ENR 7.1 a 7.8) ----------
-  const inRange = (b, r) => r[0] <= r[1] ? b >= r[0] && b <= r[1] : b >= r[0] || b <= r[1];
-  const rvPoint = id => { const p = RV.puntos[id]; return { lat: p.lat, lon: p.lon, w: p.n }; };
-  // Los puntos con coordenadas publicadas entran a la ruta: las salidas justo después del origen, las llegadas justo antes del destino
-  function useRv(r) {
-    const pts = r.pts.map(rvPoint);
-    if (r.tp === 'L' && route.length >= 2) route.splice(route.length - 1, 0, ...pts);
-    else if (r.tp === 'S' && route.length >= 1) route.splice(1, 0, ...pts);
-    else route.push(...pts);
-    edited(); showRoute();
+  // ---------- Información: rutas visuales y textos del AIP ----------
+  function renderVrc() {                    // los trazos de las cartas ya no se listan aquí: las rutas visuales son líneas finas del mapa (ver drawVrc)
+    const box = $('rt_vrc'); if (box) { box.replaceChildren(); box.hidden = true; }
   }
+  const inRange = (b, r) => r[0] <= r[1] ? b >= r[0] && b <= r[1] : b >= r[0] || b <= r[1];
   function rvItem(r, sug, to) {
     const d = h('details', null, 'rt-rvi' + (sug ? ' sug' : '')); d.open = !!sug;
     const s = h('summary'); s.append(h('b', r.grupo + (r.titulo ? ' · ' + r.titulo : '')));
@@ -307,12 +629,16 @@
     d.append(h('p', r.texto, 'rt-rvt'));
     if (r.com) { const p = h('p', null, 'rt-rvc'); p.append(h('b', 'Comunicaciones: '), document.createTextNode(r.com)); d.append(p); }
     (r.notas || []).forEach(t => d.append(h('p', t, 'rt-rvn')));
-    if (r.pts) {
-      const p = h('p', null, 'rt-rvp'); p.append(h('b', 'Puntos publicados: '), document.createTextNode(r.pts.map(k => RV.puntos[k].n).join(' → ')));
+    if (r.trz) {
+      const p = h('p', null, 'rt-rvp'); p.append(h('b', 'Puntos en el mapa: '), document.createTextNode(rvPts(r).map(q => q.name).join(' → ')));
       d.append(p);
-      const b = h('button', to === 'L' ? 'Agregar los puntos antes del destino' : 'Agregar los puntos después del origen', 'rt-pbtn'); b.type = 'button';
+      if (r.sin && r.sin.length) d.append(h('small', 'Sin posición publicada (no se dibuja): ' + r.sin.join(', ') + '.', 'rt-rvw'));
+      const v = h('button', 'Ver en el mapa con rumbos y distancias', 'rt-pbtn'); v.type = 'button';
+      v.addEventListener('click', () => { if (window.APP) window.APP.go('ruta'); setTimeout(() => showRv(r), 60); }); d.append(v);
+      const u = rvUse(r), b = h('button', to === 'L' ? 'Agregar los puntos antes del destino' : to === 'S' ? 'Agregar los puntos después del origen' : 'Agregar los puntos a mi ruta', 'rt-pbtn'); b.type = 'button';
+      b.disabled = !u.ok; if (!u.ok) b.title = u.why;
       b.addEventListener('click', () => useRv(r)); d.append(b);
-      d.append(h('small', 'El tramo hasta el primer punto sigue una ruta descrita por referencias de terreno (sin coordenadas): en el mapa queda en línea recta; ajústalo con puntos propios.', 'rt-rvw'));
+      d.append(h('small', 'Posiciones tomadas de los símbolos de las cartas VRC (ENR 7.9 y 7.10): son referenciales y pueden diferir cerca de 1 km del lugar real. Los rumbos y distancias son entre esos símbolos.', 'rt-rvw'));
     }
     d.append(h('small', `AIP Vol. I, ${r.ref} · edición ${r.fecha}`, 'rt-rvf'));
     return d;
@@ -320,9 +646,7 @@
   function renderRv() {
     const box = $('rt_rv'); if (!box) return;
     box.replaceChildren();
-    const o = route.length ? route[0].i : null, dst = route.length > 1 ? route[route.length - 1].i : null;
-    const seen = r => (r.tp === 'S' && o && r.ads.includes(o)) || (r.tp === 'L' && dst && r.ads.includes(dst)) || ((r.tp === 'X' || r.tp === 'N') && ((o && r.ads.includes(o)) || (dst && r.ads.includes(dst))));
-    const list = RV.rutas.filter(seen);
+    const o = route.length ? route[0].i : null, dst = route.length > 1 ? route[route.length - 1].i : null, list = rvFor();
     box.hidden = !list.length; if (!list.length) return;
     const outB = route.length > 1 ? R.inv(route[0], route[1]).brg : null, inB = route.length > 1 ? R.inv(route[route.length - 1], route[route.length - 2]).brg : null;
     box.append(h('h3', 'Rutas visuales publicadas en el AIP (ENR 7)', 'subhead'));
@@ -337,18 +661,10 @@
     group(`Llegadas a ${dst}${inB != null ? ` · tu ruta llega desde ${pad3(inB)}° verdadero` : ''}`, list.filter(r => r.tp === 'L'), 'L');
     group('Cruce de la ciudad y avisos', list.filter(r => r.tp === 'X' || r.tp === 'N'), 'X');
   }
-  async function loadRv() {
-    try {
-      const d = window.RV_DATA || await (await fetch('data/rutas_visuales.json')).json();
-      RV = { puntos: d.puntos || {}, rutas: d.rutas || [] };
-      if (map) { drawCanales(); Object.keys(groupLayers).forEach(applyGroup); }
-      renderRv();
-    } catch (e) { /* sin los textos de ENR 7; el resto sigue funcionando */ }
-  }
 
-  // ---------- ruta en el mapa ----------
-  function numIcon(i, text, drag) {
-    const el = h('div', null, 'rt-wp' + (drag ? ' drag' : ''));
+  // ---------- la ruta en el mapa ----------
+  function wpIcon(i, text, role, isSel, isMov) {
+    const el = h('div', null, 'rt-wp ' + (role === 'origen' ? 'o' : role === 'destino' ? 'd' : '') + (isSel ? ' sel' : '') + (isMov ? ' mv' : ''));
     el.append(h('b', String(i + 1)), h('span', text));
     return L.divIcon({ className: 'rt-wpw', html: el, iconSize: [0, 0] });
   }
@@ -358,54 +674,73 @@
     legMarkers.forEach(m => map.removeLayer(m)); legMarkers = [];
     const ll = route.map(p => [p.lat, p.lon]);
     if (!routeLine) {
-      routeHalo = L.polyline(ll, { pane: 'rutaPane', color: '#16222e', weight: 8, opacity: 0.55, interactive: false }).addTo(map);
-      routeLine = L.polyline(ll, { pane: 'rutaPane', color: '#f0a868', weight: 4, opacity: 1, interactive: false }).addTo(map);
+      routeHalo = L.polyline(ll, { pane: 'rutaPane', color: '#ffffff', weight: 7.5, opacity: 0.92, interactive: false, lineJoin: 'round' }).addTo(map);
+      routeLine = L.polyline(ll, { pane: 'rutaPane', color: '#c84b12', weight: 3.6, opacity: 1, interactive: false, lineJoin: 'round' }).addTo(map);
     } else { routeHalo.setLatLngs(ll); routeLine.setLatLngs(ll); }
     route.forEach((p, i) => {
-      const fixed = !!(p.i || p.w);                                   // aeródromos y puntos del AIP no se arrastran
-      const m = L.marker([p.lat, p.lon], { icon: numIcon(i, label(p, i), !fixed), draggable: !fixed, pane: 'rutaPane', zIndexOffset: 1000, keyboard: false, title: label(p, i) });
-      if (!fixed) {
-        m.on('drag', ev => { const q = ev.target.getLatLng(); route[i] = { lat: q.lat, lon: q.lng }; const l2 = route.map(x => [x.lat, x.lon]); routeLine.setLatLngs(l2); routeHalo.setLatLngs(l2); });
-        m.on('dragend', ev => { const q = ev.target.getLatLng(); route[i] = { lat: +q.lat.toFixed(5), lon: +q.lng.toFixed(5) }; edited(); });
+      const role = P.role(route.length, i), isMov = moving === i;
+      const m = L.marker([p.lat, p.lon], { icon: wpIcon(i, label(p, i), role, sel === i, isMov), draggable: isMov, pane: 'rutaPane', zIndexOffset: sel === i ? 2000 : 1000, keyboard: true, title: `${i + 1}. ${label(p, i)} (${P.roleText(route.length, i).toLowerCase()})`, bubblingMouseEvents: false });
+      m.on('click', () => { if (moving != null && moving !== i) return; api.select(i, { reveal: false }); emit('mapsel', { i }); });
+      if (isMov) {
+        m.on('drag', ev => { const q = ev.target.getLatLng(), l2 = route.map((x, k) => k === i ? [q.lat, q.lng] : [x.lat, x.lon]); routeLine.setLatLngs(l2); routeHalo.setLatLngs(l2); });
+        m.on('dragend', ev => {
+          const q = ev.target.getLatLng(), n = P.setCoordsAt(route, i, q.lat, q.lng);
+          if (n === route) { renderRoute(); return; }
+          setTimeout(() => commit(n, `Moviste «${label(route[i], i)}»`, { sel: i, keepMoving: true }), 0);   // el marcador arrastrado se recrea al terminar de procesar el evento
+        });
       }
       m.addTo(map); ptMarkers.push(m);
     });
     for (let i = 1; i < route.length; i++) {
-      const r = R.inv(route[i - 1], route[i]);
-      const mid = R.between(route[i - 1], route[i], 0.5);
-      const el = h('div', `${pad3(r.brg)}° · ${nf(r.nm, r.nm < 10 ? 1 : 0)} NM`, 'rt-leg');
+      const r = R.inv(route[i - 1], route[i]), mid = R.between(route[i - 1], route[i], 0.5);
+      const el = h('div', `${pad3(magOf(r.brg))}°M · ${nf(r.nm, r.nm < 10 ? 1 : 0)} NM`, 'rt-leg');
       legMarkers.push(L.marker([mid.lat, mid.lon], { icon: L.divIcon({ className: 'rt-legw', html: el, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'rutaPane' }).addTo(map));
     }
-  }
-  function fitRoute() {
-    if (!map || !route.length) return;
-    if (route.length === 1) { map.setView([route[0].lat, route[0].lon], Math.max(map.getZoom(), 10)); return; }
-    map.fitBounds(L.latLngBounds(route.map(p => [p.lat, p.lon])), { padding: [40, 40], maxZoom: 12 });
+    markInRoute(); scheduleDeclutter();
   }
 
-  // ---------- panel: lista de puntos, tramos, combustible, espacios aéreos ----------
-  function renderList() {
-    const ol = $('rt_pts'); ol.replaceChildren();
-    route.forEach((p, i) => {
-      const li = h('li');
-      li.append(h('b', String(i + 1), 'rt-n'));
-      const t = h('span', null, 'rt-nm');
-      const ad = p.i && A() ? A().get(p.i) : null;
-      t.append(h('em', p.i ? `${p.i} · ${ad ? ad.n : (p.n || '')}` : p.w ? `${p.w} · punto publicado (AIP ENR 7.7)` : 'Punto en el mapa'),h('small', i === 0 ? 'Origen' + (route.length > 1 ? '' : '') : i === route.length - 1 ? 'Destino' : 'Punto intermedio'));
-      if (!p.i) t.append(h('small', fmtLL(p)));
-      li.append(t);
-      const btn = (txt, lbl, fn, dis) => { const b = h('button', txt, 'rt-ib'); b.type = 'button'; b.setAttribute('aria-label', lbl); b.disabled = !!dis; b.addEventListener('click', fn); return b; };
-      const acts = h('span', null, 'rt-ia');
-      acts.append(btn('▲', `Subir ${label(p, i)}`, () => { [route[i - 1], route[i]] = [route[i], route[i - 1]]; edited(); }, i === 0),
-        btn('▼', `Bajar ${label(p, i)}`, () => { [route[i + 1], route[i]] = [route[i], route[i + 1]]; edited(); }, i === route.length - 1),
-        btn('✕', `Quitar ${label(p, i)}`, () => { route.splice(i, 1); edited(); }));
-      li.append(acts);
-      $('rt_pts').append(li);
+  // ---------- etiquetas sin superponerse ----------
+  // La ruta, los puntos numerados, el seleccionado y el trazado que se está mirando siempre se ven; el resto cede según su importancia, sin achicar la letra.
+  let dcTimer = 0, dcTimer2 = 0;
+  // dos pasadas: la segunda espera a que terminen las animaciones de zoom (las etiquetas aún se mueven en la primera)
+  function scheduleDeclutter() { clearTimeout(dcTimer); clearTimeout(dcTimer2); dcTimer = setTimeout(declutter, 90); dcTimer2 = setTimeout(declutter, 480); }
+  function declutter() {
+    if (!map) return;
+    const root = map.getContainer(), order = ['.rt-wp span', '.leaflet-foc-pane .rt-fx span', '.leaflet-foc-pane .rt-leg', '.rt-leg:not(.pr)', '.rt-leg.pr', '.rt-lw span', '.rt-fx span', '.rt-rf span', '.rt-ad.inroute .rt-lbl', '.rt-ad.t-AP .rt-lbl', '.rt-ad.u-PUB .rt-lbl', '.rt-ad .rt-lbl', '.rt-pp', '.rt-vl'];
+    root.querySelectorAll('.rt-hide').forEach(e => e.classList.remove('rt-hide'));
+    const vr = root.getBoundingClientRect(), placed = [];
+    const box = e => { const r = e.getBoundingClientRect(); return r.width ? { l: r.left - 2, t: r.top - 1, r: r.right + 2, b: r.bottom + 1 } : null; };
+    const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    root.querySelectorAll('.rt-wp b, .rt-ad i, .rt-lw i, .rt-fx i' + (root.classList.contains('rt-focusing') ? '' : ', .rt-rf i')).forEach(e => { const b = box(e); if (b) placed.push({ ...b, o: e.parentElement }); });   // el símbolo de un punto no tapa su propia etiqueta
+    // los controles flotantes (buscador, botones, panel, zoom, atribución) también ocupan lugar: una etiqueta que quedaría debajo de ellos cede
+    const pl = $('rt_plan');
+    if (pl) pl.querySelectorAll('.rt-search, .rt-rb, .rt-addfab, .rt-panel, .leaflet-control-zoom, .leaflet-control-attribution').forEach(e => { if (!shownEl(e)) return; const r = e.getBoundingClientRect(); if (r.width) placed.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, o: null }); });
+    const hide = [], done = new Set();                // un selector más general repite etiquetas ya revisadas: cada una se evalúa una sola vez
+    order.forEach((sel0, k) => {
+      root.querySelectorAll(sel0).forEach(e => {
+        if (done.has(e)) return; done.add(e);
+        const b = box(e); if (!b || b.r < vr.left || b.l > vr.right || b.b < vr.top || b.t > vr.bottom) return;
+        if (k > 2 && placed.some(p => p.o !== e.parentElement && hit(p, b))) hide.push(e);                    // la ruta numerada (orden 0) siempre se ve; el trazado que se mira (1 y 2) solo cede ante sí mismo: nombres primero, rumbos después
+        else if (k === 1 && placed.some(p => p.f && hit(p, b))) hide.push(e);                                       // nombres del trazado: ceden solo ante otros del trazado
+        else if (k === 2 && placed.some(p => p.o !== e.parentElement && hit(p, b))) hide.push(e);                  // rumbos del trazado: ceden ante cualquier símbolo, nombre o control
+        else placed.push(k > 0 && k <= 2 ? { ...b, f: true } : b);
+      });
     });
-    $('rt_empty').hidden = route.length > 0;
+    hide.forEach(e => e.classList.add('rt-hide'));
   }
-  // ---------- resumen de la ruta y avisos ----------
-  // Espacios que cruza la ruta: es un cálculo pesado, así que se guarda mientras no cambien ruta, altitud ni datos
+
+  // ---------- resumen y análisis de espacios aéreos ----------
+  const limTxt = e => [e.inf, e.sup].filter(Boolean).join(' – ');
+  const spans = (lat, lon) => ESP.filter(e => R.inside(e.g, lat, lon)).sort((x, y) => SEV.indexOf(x.tp) - SEV.indexOf(y.tp));
+  function spaceLine(e) {
+    const t = TYPES[e.tp], r = h('div', null, 'rt-sp'), dot = h('i'); dot.style.background = t.color;
+    const txt = h('span'); txt.append(h('b', e.nm), h('small', [limTxt(e), e.cl ? 'clase ' + e.cl : '', e.ap ? 'trazo aproximado' : ''].filter(Boolean).join(' · ')));
+    r.append(dot, txt);
+    if (e.nt) r.append(h('small', e.nt, 'rt-spn'));
+    return r;
+  }
+  // Espacios que cruza la ruta: es un cálculo pesado, así que se guarda mientras no cambien ruta, altitud ni datos.
+  // No depende de las capas que se vean: ocultar una capa no la quita del análisis.
   let airCache = { key: '', val: null };
   function airAnalysis() {
     const alt = window.APP ? window.APP.altitude() : 0;
@@ -425,25 +760,9 @@
     : `Sin zonas prohibidas, restringidas ni peligrosas en el trazo a ${nf(a.alt)} ft (comparado con los límites publicados). Revisa igualmente NOTAM y el AIP vigente.`;
   const critCls = a => 'msg ' + (a.critU.some(e => e.tp === 'P') ? 'bad' : a.critU.length ? 'warn' : 'ok');
 
-  function renderSummary() {
-    const sum = $('rt_sum'), box = $('rt_alerts');
-    box.replaceChildren(); sum.replaceChildren(); sum.hidden = route.length < 2;
-    renderAir();
-    if (route.length < 2) return;
-    const APP = window.APP, nm = R.legsOf(route).reduce((s, l) => s + l.nm, 0), T = APP && APP.trip();
-    const item = (v, l) => { const d = h('div'); d.append(h('b', v), h('span', l)); return d; };
-    sum.append(item(nf(nm) + ' NM', route.length === 2 ? '1 tramo' : (route.length - 1) + ' tramos'));
-    if (T && T.pl) sum.append(item(APP.hm(T.flightMin / 60), 'de vuelo'), item(APP.dF(T.total), 'a cargar, con reserva'));
-    if (!ESP.length) { box.append(h('p', 'Cargando espacios aéreos…', 'hint')); return; }
-    const a = airAnalysis(); if (!a) return;
-    const m = h('div', critText(a) + ' ', critCls(a)), b = h('button', 'Ver el detalle', 'linkbtn'); b.type = 'button';
-    b.addEventListener('click', () => { if (APP) APP.go('info', 'air'); });
-    m.append(b); box.append(m);
-  }
-
   // Detalle por tramo (Información adicional > Espacios aéreos)
   function renderAir() {
-    const box = $('rt_air'); box.replaceChildren();
+    const box = $('rt_air'); if (!box) return; box.replaceChildren();
     if (route.length < 2) { box.append(h('p', 'Crea una ruta con al menos dos puntos para ver los espacios aéreos que cruza.', 'hint')); return; }
     if (!ESP.length) { box.append(h('p', 'Cargando espacios aéreos…', 'hint')); return; }
     const a = airAnalysis(); if (!a) return;
@@ -463,92 +782,87 @@
       box.append(sec);
     });
   }
-
   function renderAll() {
-    renderList(); renderRoute(); renderVrc(); renderRv(); renderSummary();
-    $('rv_empty').hidden = !$('rt_vrc').hidden || !$('rt_rv').hidden;
+    renderRoute(); renderVrc(); renderRv(); renderAir();
+    if (map && vrcKey !== vrcKeyNow()) { drawVrc(); drawProc(); }
+    const e = $('rv_empty'); if (e) e.hidden = !$('rt_vrc').hidden || !$('rt_rv').hidden;
   }
 
-  // ---------- búsqueda ----------
-  function bindSearch() {
-    const q = $('rt_q'), list = $('rt_list');
-    const close = () => { list.hidden = true; list.replaceChildren(); };
-    const show = () => {
-      const ad = A(); if (!ad || !q.value.trim()) { close(); return; }
-      const items = ad.search(q.value, 8).filter(a => a.lat != null);
-      list.replaceChildren();
-      items.forEach(a => {
-        const b = h('button'); b.type = 'button'; b.setAttribute('role', 'option');
-        const t = h('div', null, 'adn'); t.append(h('em', a.n), h('small', [a.c, a.t === 'AP' ? 'aeropuerto' : '', ad.alias(a.i) ? 'también «' + ad.alias(a.i) + '»' : ''].filter(Boolean).join(' · ')));
-        b.append(h('b', a.i), t, h('span', a.el != null ? nf(a.el) + ' ft' : ''));
-        b.addEventListener('click', () => { addAerodrome(a, true); q.value = ''; close(); });
-        list.append(b);
-      });
-      if (!items.length) list.append(h('p', 'Sin coincidencias.', 'hint'));
-      list.hidden = false;
-    };
-    q.addEventListener('input', show);
-    q.addEventListener('keydown', e => { if (e.key === 'Enter') { const f = list.querySelector('button'); if (f) f.click(); } else if (e.key === 'Escape') close(); });
-    let closing = 0;   // el cierre diferido del blur no debe cerrar una lista que se reabrió al volver a escribir
-    q.addEventListener('blur', () => { closing = setTimeout(close, 180); });
-    q.addEventListener('focus', () => clearTimeout(closing));
-    q.addEventListener('input', () => clearTimeout(closing));
-  }
+  // ---------- selección y arrastre ----------
+  const api = {
+    select(i, o = {}) {
+      sel = (i == null || i < 0 || i >= route.length) ? null : i;
+      if (moving != null && moving !== sel) moving = null;
+      renderRoute();
+      if (sel != null && o.reveal !== false) reveal(route[sel].lat, route[sel].lon);
+      emit('select', { sel });
+    },
+    startMove(i) { const p = route[i]; if (!p || P.official(p)) return false; sel = i; moving = i; renderRoute(); reveal(p.lat, p.lon); emit('moving', { moving }); return true; },
+    endMove() { if (moving == null) return; moving = null; renderRoute(); emit('moving', { moving: null }); },
+  };
 
-  function bindUI() {
-    bindSearch();
-    $('rt_rev').addEventListener('click', () => { route.reverse(); edited(); });
-    $('rt_clear').addEventListener('click', () => { if (route.length >= 3 && !confirm('¿Borrar los ' + route.length + ' puntos de la ruta?')) return; route = []; edited(); });
-    $('rt_fit').addEventListener('click', () => { if (route.length) fitRoute(); else if (map) map.setView([-33.45, -70.65], 10); });
-    $('rt_layers_btn').addEventListener('click', () => { const p = $('rt_layers'); p.hidden = !p.hidden; $('rt_layers_btn').setAttribute('aria-expanded', String(!p.hidden)); });
-    const box = $('rt_layer_list');
-    GROUPS.forEach(g => {
-      const lb = h('label'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.nosave = '1'; cb.checked = groupOn(g.id);
-      cb.addEventListener('change', () => { cfg.layers = { ...(cfg.layers || {}), [g.id]: cb.checked }; store.set(LS_MAP, cfg); if (map) applyGroup(g.id); });
-      const sw = h('span', null, 'rt-sw'); g.sw.forEach(c => { const i = h('i'); i.style.background = c; sw.append(i); });
-      lb.append(cb, sw, document.createTextNode(' ' + g.label)); box.append(lb);
-    });
-    document.querySelectorAll('input[name="rt_base"]').forEach(r => { r.checked = r.value === (cfg.base || 'osm'); r.addEventListener('change', () => { if (r.checked && map) setBase(r.value); else if (r.checked) { cfg.base = r.value; store.set(LS_MAP, cfg); } }); });
-  }
-
-  // ---------- arranque ----------
+  // ---------- carga de datos ----------
+  const hint = msg => { const e = $('rt_hint'); if (e) { e.textContent = msg; e.hidden = false; } };
   async function loadEsp() {
     try {
       const d = window.ESP_DATA || await (await fetch('data/espacios.json')).json();
       ESP = d.esp || [];
       if (map) { drawSpaces(); Object.keys(groupLayers).forEach(applyGroup); }
-      renderSummary();
-    } catch (e) {
-      $('rt_hint').textContent = 'No se pudieron cargar los espacios aéreos. Abre la app desde su dirección web o usa la versión de archivo único.';
-    }
+      renderAir(); emit('route', { sel });
+    } catch (e) { hint('No se pudieron cargar los espacios aéreos. Abre la app desde su dirección web o usa la versión de archivo único.'); }
   }
   async function loadCan() {
     try {
       const d = window.CAN_DATA || await (await fetch('data/canales.json')).json();
       CAN = { items: d.items || [], labels: d.labels || [] };
       if (map) { drawCanales(); Object.keys(groupLayers).forEach(applyGroup); }
-      renderVrc();
+      renderVrc(); emit('data', {});
     } catch (e) { /* sin la capa de rutas visuales; el resto del mapa sigue funcionando */ }
   }
+  async function loadRv() {
+    try {
+      const d = window.RV_DATA || await (await fetch('data/rutas_visuales.json')).json();
+      RV = { puntos: d.puntos || {}, rutas: d.rutas || [] };
+      if (map) { drawVrc(); Object.keys(groupLayers).forEach(applyGroup); }
+      renderRv(); emit('data', {});
+    } catch (e) { /* sin los textos de ENR 7; el resto sigue funcionando */ }
+  }
+  async function loadRef() {
+    try {
+      const d = window.REF_DATA || await (await fetch('data/referencias.json')).json();
+      REF = d.refs || {};
+      if (map) { drawVrc(); Object.keys(groupLayers).forEach(applyGroup); }
+      renderRv(); emit('data', {});
+    } catch (e) { /* sin las referencias de las cartas: las rutas visuales de ENR 7 quedan solo como texto */ }
+  }
+  async function loadProc() {
+    try {
+      PROC = window.PROC_DATA || await (await fetch('data/procedimientos.json')).json();
+      if (map) { drawProc(); Object.keys(groupLayers).forEach(applyGroup); }
+      emit('data', {});
+    } catch (e) { /* sin los procedimientos de Peldehue y La Victoria */ }
+  }
   function init() {
-    if (typeof L === 'undefined') { $('rt_hint').textContent = 'No se pudo cargar el mapa (Leaflet).'; return; }
-    loadRoute(); bindUI();
-    document.addEventListener('c172:calc', () => renderSummary());      // cada recálculo (combustible, altitud) actualiza el resumen y los avisos
-    renderList(); renderSummary();
-    loadEsp(); loadCan(); loadRv();
+    if (typeof L === 'undefined') { hint('No se pudo cargar el mapa (Leaflet).'); return; }
+    loadAll();
+    document.addEventListener('c172:calc', () => { renderAir(); });      // cada recálculo (combustible, altitud, declinación) actualiza los avisos
+    const v = $('ru_var'); if (v) v.addEventListener('change', () => { renderRoute(); });
+    loadEsp(); loadCan(); loadRv(); loadRef(); loadProc();
     if (A()) A().whenReady(() => {
-      adReady = true;
-      if (map) drawAerodromes();
+      if (map) { drawAerodromes(); drawVrc(); }
       syncEnds();                                   // el origen y el destino de la ruta guardada son los de Despegue y aterrizaje
       renderAll();
       if (window.APP) window.APP.recalc();
+      emit('data', {});
     });
     if (window.APP) window.APP.recalc();           // la ruta guardada ya está cargada: calcular aunque la base de aeródromos tarde o falle
+    emit('loaded', {});
     if (document.body.dataset.view === 'ruta') window.MAPA.shown();   // la ruta es el primer paso: el mapa ya está a la vista al abrir la app
   }
+
   window.MAPA = {
-    shown() { if (typeof L === 'undefined') return; if (!map) createMap(); else { map.invalidateSize(); if (!fitted) { fitRoute(); fitted = true; } } },
-    refresh() { renderSummary(); },
+    shown() { if (typeof L === 'undefined') return; if (!map) createMap(); else { map.invalidateSize({ pan: false }); if (!fitted) { fitRoute(); fitted = true; } scheduleDeclutter(); } },
+    refresh() { emit('calc', {}); },
     route: () => route,
     labelOf: label,
     // Para la bitácora: zonas P/R/D a la altitud de crucero y espacios controlados que cruza la ruta
@@ -558,6 +872,23 @@
       a.cx.forEach(list => list.forEach(c => { const e = a.byId.get(c.id); if (['C', 'CTR', 'ATZ', 'TMA'].includes(e.tp) && !seen.has(e.id)) seen.set(e.id, { nm: e.nm, tp: e.tp, lim: limTxt(e) }); }));
       return { critU: a.critU, alt: a.alt, ctl: [...seen.values()].sort((x, y) => SEV.indexOf(x.tp) - SEV.indexOf(y.tp)) };
     },
+    // --- para mapa-ui.js ---
+    ...api,
+    ops, undo, canUndo: () => hist.size > 0, lastUndo: () => hist.peek(),
+    selected: () => sel, moving: () => moving, meta: () => meta,
+    saved: () => saved, lib: () => lib, saveApi, libApi, backup, saveState: () => saveState,
+    groups: GROUPS, groupOn, setGroup, vista, setVista, setBase, base: () => cfg.base || 'osm', hiddenAir,
+    fit: fitRoute, reveal, flyTo(lat, lon, z) { if (map) autoFit = false; if (map) map.setView([lat, lon], z || Math.max(map.getZoom(), 13)); },
+    map: () => map, A, types: TYPES, sev: SEV,
+    espReady: () => ESP.length > 0, spans, spaceLine, zonesAt, limTxt, airAnalysis, critText, critCls,
+    data: { can: () => CAN, rv: () => RV, proc: () => PROC, ref: () => REF },
+    vrcInfo, vrcName, vrcEnds, vrcCands, rvFor, procFor, procPts, legsInfo, procUse, useVrc, useRv, rvUse, rvPts, rvTitle, rvVisible, vrcAll, setVrcAll,
+    showProc, showVrc, showRv, clearFocus, focus: () => focusInfo,
+    tmp(lat, lon) { if (!map) return; if (tmpMarker) map.removeLayer(tmpMarker); const el = h('div', null, 'rt-tmp'); el.append(h('i')); tmpMarker = L.marker([lat, lon], { icon: L.divIcon({ className: 'rt-lww', html: el, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'rutaPane' }).addTo(map); },
+    clearTmp() { if (tmpMarker && map) { map.removeLayer(tmpMarker); tmpMarker = null; } },
+    invalidate() { if (map) { map.invalidateSize({ pan: false }); scheduleDeclutter(); } },
+    fitIfAuto() { if (map && autoFit && route.length) fitRoute(); },       // si la ruta sigue encuadrada, se vuelve a encuadrar con el espacio libre nuevo (panel abierto o cerrado)
+    fmtLL, magOf, pad3, nf, STORE_ERR,
   };
   init();
 })();

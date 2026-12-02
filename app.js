@@ -520,7 +520,7 @@ const mm = min => min < 1 ? '< 1 min' : `${fmt(Math.round(min))} min`;
 const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 const routePts = () => (window.MAPA && window.MAPA.route) ? window.MAPA.route() : [];
 const windOf = (p, q) => (window.VIAJE && window.VIAJE.windOf) ? window.VIAJE.windOf(p, q) : null;
-const ptLabel = (p, i) => p.i || p.w || ('P' + (i + 1));
+const ptLabel = (p, i) => p.i || p.w || p.nm || ('P' + (i + 1));
 const unitF = () => (uf() === 'L' ? 'L' : 'gal');
 // «faltan 0,0 gal» no dice nada: bajo 0,1 se escribe «menos de 0,1»
 const diffF = gal => gal / ff < 0.05 ? 'menos de 0,1 ' + unitF() : dF(gal);

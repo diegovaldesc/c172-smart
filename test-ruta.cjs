@@ -155,4 +155,31 @@ assert(cnt('SCTB', 'S') >= 8 && cnt('SCTB', 'L') >= 9 && cnt('SCLC', 'S') >= 5 &
 const inR = (b, r) => r[0] <= r[1] ? b >= r[0] && b <= r[1] : b >= r[0] || b <= r[1];
 assert(inR(tbrg.brg, byG('Hacia el Sur Baja', 'S').rng) && !inR(tbrg.brg, byG('Hacia el Norte Baja', 'S').rng), 'SCTB → SCRG corresponde a la salida al Sur, no a la del Norte');
 assert(inR(10, byG('Hacia el Norte Baja', 'S').rng) && inR(350, byG('Hacia el Norte Baja', 'S').rng), 'el rango del Norte cruza los 360°');
+// ---- referencias de las cartas VRC (data/referencias.json) y los trazos finos de las rutas visuales ----
+const REF = JSON.parse(fs.readFileSync(__dirname + '/data/referencias.json', 'utf8'));
+assert(/REFERENCIALES/.test(REF.nota), 'las posiciones tomadas de las cartas se declaran referenciales');
+for (const k of ['sancristobal', 'chena', 'panazucar', 'lonquen', 'tortolas', 'elcura', 'estadio', 'justicia']) assert(REF.refs[k], 'referencia ' + k);
+for (const [k, x] of Object.entries(REF.refs)) {
+  assert(x.n && x.c && ['cerro', 'hito', 'lugar'].includes(x.t) && x.f, 'campos de la referencia ' + k);
+  assert(inSantiago(x.lat, x.lon), 'referencia ' + k + ' en el área de Santiago');
+  assert(x.dif <= 700, k + ': las dos cartas coinciden dentro de 700 m (' + x.dif + ' m)');
+}
+assert(REF.refs.sancristobal.lat > -33.45 && REF.refs.sancristobal.lat < -33.38 && REF.refs.sancristobal.lon > -70.65 && REF.refs.sancristobal.lon < -70.60, 'Cerro San Cristóbal queda donde corresponde (± ~3 km)');
+assert(REF.refs.chena.lat < -33.55 && REF.refs.chena.lon < -70.7, 'Cerro Chena queda al suroeste de Santiago');
+const pos = id => AD.find(x => x.i === id) || REF.refs[id] || RV.puntos[id];
+let ntrz = 0;
+for (const r of RV.rutas) {
+  if (!r.trz) continue; ntrz++;
+  assert(r.trz.length >= 2 || r.trz.length === 1 && r.tp === 'X', r.id + ': el trazo tiene al menos 2 puntos');
+  r.trz.forEach((id, i) => {
+    assert(pos(id), r.id + ': el punto «' + id + '» del trazo existe');
+    if (i) { const d = R.inv(pos(r.trz[i - 1]), pos(id)).nm; assert(d > 0.2 && d < 60, `${r.id}: tramo ${r.trz[i - 1]}→${id} razonable (${d.toFixed(1)} NM)`); }
+  });
+  const f = r.trz[0], l = r.trz[r.trz.length - 1];
+  if (/^SC[A-Z]{2}$/.test(f) && r.tp === 'S') assert(r.ads.includes(f), r.id + ': la salida parte de un aeródromo que sirve');
+  if (/^SC[A-Z]{2}$/.test(l) && r.tp === 'L') assert(r.ads.includes(l), r.id + ': la llegada termina en un aeródromo que sirve');
+  for (const s of r.sin || []) assert(typeof s === 'string' && s.length > 3, r.id + ': lugares sin posición, avisados');
+}
+assert(ntrz >= 30, 'rutas con trazo fino: ' + ntrz);
+assert(!RV.rutas.some(r => r.id === 'RV09' && r.trz) && !RV.rutas.some(r => r.id === 'RV10' && r.trz), 'RV09 y RV10 no se trazan (el AIP no da puntos con posición)');
 console.log('PASS: ruta.js (geodesia, viento, plan por tramos, cruce de espacios, límites verticales), ' + ESP.length + ' espacios aéreos, ' + CAN.items.length + ' trazos de rutas visuales y ' + RV.rutas.length + ' rutas de texto del AIP (ENR 7.1–7.8) con ' + Object.keys(RV.puntos).length + ' puntos publicados.');

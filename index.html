@@ -16,6 +16,27 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 15.500v-1.800l-7.500-4.700V4a1.500 1.500 0 0 0-3 0v5L3 13.700v1.800l7.500-2.200v4.200L8.500 19v1.500l3.500-1 3.500 1V19l-2-1.500v-4.200z"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500v.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.500l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13 7l4 4"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></symbol>
+  <symbol id="i-ins" viewBox="0 0 24 24"><path d="M12 8v8M8 12h8"/><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l5 5 9-10"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.500"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-ul" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
 </svg>
 
 <div id="topbar">
@@ -44,43 +65,70 @@
 
 <!-- ============ 1 · RUTA ============ -->
 <section id="ruta" class="tab active">
-  <div class="pagehead"><h1><i class="stepno">1</i>Tu ruta</h1><p>Busca un aeródromo o toca el mapa. El primero es el origen y el último, el destino.</p></div>
-  <div class="rt-search">
-    <input id="rt_q" data-nosave type="search" placeholder="Agregar aeródromo: código o nombre (ej. SCTB, Vitacura)" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar aeródromo para agregar a la ruta">
-    <div id="rt_list" class="adlist rt-list" role="listbox" hidden></div>
-  </div>
-  <div class="rt-mapwrap">
-    <div id="rt_map" role="application" aria-label="Mapa de la ruta con aeródromos y espacios aéreos"></div>
-    <div class="rt-tools">
-      <button type="button" id="rt_layers_btn" class="rt-fab" aria-expanded="false" aria-controls="rt_layers">Capas</button>
-      <button type="button" id="rt_fit" class="rt-fab" title="Ajustar el mapa a la ruta">Ver ruta</button>
+  <h1 class="sr"><i class="stepno">1</i>Tu ruta</h1>
+  <div id="rt_plan" class="rt-plan" data-panel="peek">
+    <div class="rt-mapcol">
+      <div id="rt_map" role="application" aria-label="Mapa de la ruta con aeródromos y espacios aéreos"></div>
+      <div class="rt-top">
+        <div class="rt-search">
+          <svg class="ic rt-sic" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="rt_q" data-nosave type="search" inputmode="search" enterkeyhint="search" placeholder="Buscar aeródromo o punto" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Buscar aeródromo, waypoint o coordenadas" aria-controls="rt_list" aria-expanded="false">
+          <button type="button" id="rt_q_x" class="rt-qx" aria-label="Borrar la búsqueda" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="rt_list" class="adlist rt-list" role="listbox" aria-label="Resultados de la búsqueda" hidden></div>
+        </div>
+      <div class="rt-tools" role="group" aria-label="Controles del mapa">
+        <button type="button" id="rt_layers_btn" class="rt-rb" aria-haspopup="dialog" aria-label="Capas del mapa"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span>Capas</span></button>
+        <button type="button" id="rt_fit" class="rt-rb" aria-label="Ver toda la ruta"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg><span>Ruta</span></button>
+        <button type="button" id="rt_info" class="rt-rb" data-go="info" aria-label="Información: aeródromos, espacios aéreos y datos del avión"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Info</span></button>
+      </div>
+      <button type="button" id="rt_add" class="rt-fab main rt-addfab" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Añadir punto</span></button>
+      <div id="rt_banner" class="rt-banner" hidden></div>
+      <div id="rt_toast" class="rt-toast" role="status" aria-live="polite" hidden></div>
     </div>
-    <div id="rt_layers" class="rt-layers" hidden>
-      <p class="rt-lh">Mostrar en el mapa</p>
-      <div id="rt_layer_list"></div>
-      <p class="rt-lh">Fondo</p>
-      <div class="rt-base" id="rt_base">
-        <label><input type="radio" name="rt_base" value="osm" data-nosave checked> Calles (OpenStreetMap)</label>
-        <label><input type="radio" name="rt_base" value="topo" data-nosave> Relieve (OpenTopoMap)</label>
-        <label><input type="radio" name="rt_base" value="none" data-nosave> Sin fondo (solo espacios aéreos)</label>
+
+    <div id="rt_panel" class="rt-panel" role="region" aria-label="Mi ruta">
+      <div class="rt-phead">
+        <button type="button" id="rt_ptoggle" class="rt-grip" aria-expanded="false" aria-controls="rt_pbody">
+          <span class="rt-handle" aria-hidden="true"></span>
+          <span class="rt-ptitle"><b id="rt_ptitle">Mi ruta</b><small id="rt_psum">Sin puntos todavía</small></span>
+          <svg class="ic rt-chev" aria-hidden="true"><use href="#i-up"/></svg>
+        </button>
+        <button type="button" id="rt_next" class="rt-next" data-go="cond" aria-label="Siguiente paso: condiciones"><span>Condiciones</span><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </div>
+      <div id="rt_pbody" class="rt-pbody">
+        <div class="rt-ptabs" role="tablist" aria-label="Secciones de Mi ruta">
+          <button type="button" role="tab" id="rtt_pts" data-pane="pts" aria-controls="rt_tab_pts" aria-selected="true">Puntos</button>
+          <button type="button" role="tab" id="rtt_routes" data-pane="routes" aria-controls="rt_tab_routes" aria-selected="false">Guardadas</button>
+          <button type="button" role="tab" id="rtt_wpts" data-pane="wpts" aria-controls="rt_tab_wpts" aria-selected="false">Waypoints</button>
+          <button type="button" role="tab" id="rtt_vis" data-pane="vis" aria-controls="rt_tab_vis" aria-selected="false">Visuales</button>
+        </div>
+        <div class="rt-pane" id="rt_tab_pts" role="tabpanel" aria-labelledby="rtt_pts">
+          <div class="rt-bar">
+            <button type="button" id="rt_undo" class="rt-act" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg><span>Deshacer</span></button>
+            <button type="button" id="rt_rev" class="rt-act"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg><span>Invertir</span></button>
+            <button type="button" id="rt_clear" class="rt-act bad"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Borrar ruta</span></button>
+          </div>
+          <ol id="rt_pts" class="rt-pts"></ol>
+          <p class="hint" id="rt_empty">Aún no hay puntos. Busca un aeródromo, escribe coordenadas o toca el mapa.</p>
+          <div id="rt_sum" class="rt-sum" hidden></div>
+          <div id="rt_alerts"></div>
+          <p id="rt_save" class="rt-save" role="status" aria-live="polite"></p>
+        </div>
+        <div class="rt-pane" id="rt_tab_routes" role="tabpanel" aria-labelledby="rtt_routes" hidden></div>
+        <div class="rt-pane" id="rt_tab_wpts" role="tabpanel" aria-labelledby="rtt_wpts" hidden></div>
+        <div class="rt-pane" id="rt_tab_vis" role="tabpanel" aria-labelledby="rtt_vis" hidden></div>
       </div>
     </div>
-  </div>
-  <p class="hint" id="rt_hint">Toca un aeródromo del mapa para agregarlo, o cualquier punto para ver qué espacios aéreos hay ahí.</p>
 
-  <div class="card" id="rt_card">
-    <div class="rt-head"><h2>Tu ruta</h2>
-      <span class="rt-acts">
-        <button type="button" class="mini" id="rt_rev">Invertir</button>
-        <button type="button" class="mini" id="rt_clear">Borrar</button>
-      </span>
+    <div id="rt_sheet" class="rt-sheet" role="dialog" aria-modal="false" aria-labelledby="rt_sheet_t" hidden>
+      <div class="rt-shead"><h2 id="rt_sheet_t" tabindex="-1"></h2><button type="button" id="rt_sheet_x" class="rt-sx" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+      <div id="rt_sheet_b" class="rt-sbody"></div>
+      <div id="rt_sheet_f" class="rt-sfoot"></div>
     </div>
-    <ol id="rt_pts" class="rt-pts"></ol>
-    <p class="hint" id="rt_empty">Aún no hay puntos. Busca un aeródromo arriba o toca el mapa.</p>
-    <div id="rt_sum" class="rt-sum" hidden></div>
-    <div id="rt_alerts"></div>
   </div>
-  <button class="primary next" type="button" data-go="cond">Siguiente: condiciones <span aria-hidden="true">→</span></button>
+  <p class="hint" id="rt_hint" hidden></p>
+  <input id="rt_file" data-nosave type="file" accept="application/json,.json" hidden aria-label="Elegir un respaldo para importar">
 </section>
 
 <!-- ============ 2 · CONDICIONES ============ -->
@@ -447,7 +495,9 @@
 <script src="app.js"></script>
 <script src="aerodromos.js"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="plan.js"></script>
 <script src="mapa.js"></script>
+<script src="mapa-ui.js"></script>
 <script src="viaje.js"></script>
 <script src="pvo.js"></script>
 </body>
