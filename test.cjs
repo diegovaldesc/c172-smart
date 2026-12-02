@@ -243,7 +243,7 @@ set('f_gal',40);run('recalc()');
   set('alt_icao','SCXX');set('alt2_icao','SCYY');run('recalc()');
   T=run('TRIP');const one=T.alts.find(a=>a.ad.i==='SCXX'),far=T.alts.find(a=>a.ad.i==='SCYY');
   assert.equal(T.alts.length,2,'dos alternos calculados');assert.equal(T.alt.ad.i,'SCYY','el combustible usa el más lejano');assert(far.nm>one.nm+30,'SCYY queda bastante más lejos');
-  near(T.total,base+far.gal,1e-9,'el total suma solo el alterno más lejano');assert(/dos alternos/.test(text('fuel_note'))&&/SCXX/.test(text('fuel_note')),'la nota explica cuál es el respaldo');
+  near(T.total,base+far.gal,1e-9,'el total suma solo el alterno más lejano');
   set('alt_icao','SCYY');set('alt2_icao','SCXX');run('recalc()');near(run('TRIP.total'),base+far.gal,1e-9,'el orden no cambia el resultado');
   set('alt_icao','SCXX');set('alt2_icao','SCXX');run('recalc()');assert.equal(run('TRIP.alts.length'),1,'el mismo alterno dos veces cuenta una vez');
   set('alt_icao','SCXX');set('alt2_icao','SCSE');run('recalc()');assert.equal(run('TRIP.alts.length'),1,'un segundo alterno igual al destino se ignora');

@@ -30,16 +30,16 @@
   const SEV = ['P', 'R', 'D', 'C', 'CTR', 'ATZ', 'REC', 'TMA'];                      // orden de importancia en los avisos
   // Capas del mapa. «air» = espacio aéreo: ocultarlo solo lo quita del dibujo; el análisis de la ruta no depende de lo que se vea.
   const GROUPS = [
-    { id: 'ad', sec: 'Mapa', label: 'Aeródromos', help: 'Círculos con su código. Los privados y militares aparecen al acercar.', sw: ['#ffffff'] },
-    { id: 'wp', sec: 'Mapa', label: 'Mis waypoints', help: 'Puntos propios que guardaste (rombo morado).', sw: ['#6d28d9'] },
-    { id: 'zon', sec: 'Espacio aéreo', air: 1, label: 'Zonas prohibidas, restringidas y peligrosas', help: 'Rojo: prohibida (P). Naranja: restringida (R). Morado: peligrosa (D).', sw: ['#c81e1e', '#e8590c', '#9333ea'] },
-    { id: 'ctl', sec: 'Espacio aéreo', air: 1, label: 'Espacio controlado: clase C, CTR y ATZ', help: 'Magenta: clase C. Azul: CTR. Verde: ATZ.', sw: ['#d6006e', '#1d4ed8', '#0f8a5f'] },
-    { id: 'rec', sec: 'Espacio aéreo', air: 1, label: 'Parapente, ala delta y láser', help: 'Zonas de actividad (celeste).', sw: ['#0891b2'] },
-    { id: 'tma', sec: 'Espacio aéreo', air: 1, label: 'TMA', help: 'Línea gris discontinua. Detalle: solo para revisar.', sw: ['#6b7280'] },
-    { id: 'vrc', sec: 'Rutas visuales', label: 'Rutas visuales de Santiago (ENR 7)', help: 'Cerros, estadio y otros puntos de referencia con su nombre, y líneas finas con el rumbo de cada ruta. Verde: salida. Rojo: llegada. Negro: cruce. Por defecto, solo las líneas de tu origen y destino.', sw: ['#0a9a3a', '#e0222d', '#1f2937'] },
-    { id: 'proc', sec: 'Rutas visuales', label: 'Procedimientos de Peldehue y La Victoria', help: 'Rombos celestes: puntos de notificación (posición calculada, referencial).', sw: ['#0b7285'] },
-    { id: 'zi', sec: 'Rutas visuales', label: 'Zonas de instrucción de Peldehue (A–G)', help: 'Polígonos publicados en ENR 7.19 y 7.20 (ámbar).', sw: ['#b45309'] },
-    { id: 'carta', sec: 'Rutas visuales', label: 'Trazado original de las cartas VRC', help: 'Líneas punteadas tomadas de las cartas ENR 7.9 y 7.10, solo para comparar.', sw: ['#9ca3af'] },
+    { id: 'ad', sec: 'Mapa', label: 'Aeródromos', sw: ['#ffffff'] },
+    { id: 'wp', sec: 'Mapa', label: 'Mis waypoints', sw: ['#6d28d9'] },
+    { id: 'zon', sec: 'Espacio aéreo', air: 1, label: 'Prohibidas (P), restringidas (R) y peligrosas (D)', sw: ['#c81e1e', '#e8590c', '#9333ea'] },
+    { id: 'ctl', sec: 'Espacio aéreo', air: 1, label: 'Clase C, CTR y ATZ', sw: ['#d6006e', '#1d4ed8', '#0f8a5f'] },
+    { id: 'rec', sec: 'Espacio aéreo', air: 1, label: 'Parapente, ala delta y láser', sw: ['#0891b2'] },
+    { id: 'tma', sec: 'Espacio aéreo', air: 1, label: 'TMA', sw: ['#6b7280'] },
+    { id: 'vrc', sec: 'Rutas visuales', label: 'Rutas visuales de Santiago (ENR 7)', sw: ['#0a9a3a', '#e0222d', '#1f2937'] },
+    { id: 'proc', sec: 'Rutas visuales', label: 'Procedimientos de Peldehue y La Victoria', sw: ['#0b7285'] },
+    { id: 'zi', sec: 'Rutas visuales', label: 'Zonas de instrucción de Peldehue (A–G)', sw: ['#b45309'] },
+    { id: 'carta', sec: 'Rutas visuales', label: 'Trazado original de las cartas VRC', sw: ['#9ca3af'] },
   ];
   const VISTAS = { simple: { ad: 1, wp: 1, zon: 1, vrc: 1, proc: 1 }, detalle: Object.fromEntries(GROUPS.filter(g => g.id !== 'carta').map(g => [g.id, 1])) };
   const VRC_COL = { S: '#0a9a3a', L: '#e0222d', X: '#1f2937' };            // verde = salida, rojo = llegada, negro = cruce, como en las cartas ENR 7.9 / 7.10
@@ -124,12 +124,16 @@
       setTimeout(ensureVisible, 80);              // después de que se cierre la ficha: así no cuenta como espacio tapado
       return at;
     },
-    insertMany(pts, idx, text) {
+    // dep = salida del origen (pista y altitud de viraje) que trae una ruta visual publicada
+    insertMany(pts, idx, text, dep) {
       let n = route, at = Math.max(0, Math.min(route.length, idx == null ? route.length : idx));
       pts.forEach((p, k) => { n = P.insertAt(n, p, at + k); });
       if (n === route) return -1;
+      if (dep) n = P.setDepAt(n, dep);
       commit(n, text, { sel: at + pts.length - 1 }); setTimeout(ensureVisible, 80); return at;
     },
+    // Pista de salida y altitud de viraje del origen (null = sin salida definida: el primer tramo sale directo desde el aeródromo)
+    setDep(dep) { const n = P.setDepAt(route, dep); if (n === route) return false; return commit(n, dep ? 'Cambiaste la salida' : 'Quitaste la salida', { sel }); },
     remove(i) { if (!route[i]) return false; return commit(P.removeAt(route, i), `Quitaste «${label(route[i], i)}»`, { sel: route.length > 1 ? Math.min(i, route.length - 2) : null }); },
     moveBy(i, d) { const j = i + d, n = P.moveTo(route, i, j); if (n === route) return false; return commit(n, `Moviste «${label(route[i], i)}» a la posición ${j + 1}`, { sel: j }); },
     rename(i, name) { const n = P.renameAt(route, i, name); if (n === route) return false; return commit(n, `Renombraste «${label(route[i], i)}»`, { sel: i }); },
@@ -252,17 +256,19 @@
     return o;
   }
   const fitOpts = extra => { const p = pads(); return { paddingTopLeft: [Math.max(36, p.l + 12), p.t + 30], paddingBottomRight: [Math.max(40, p.r + 8), p.b + 34], maxZoom: 13, ...extra }; };
+  // Encuadra toda la ruta. Solo se hace cuando la persona lo pide (botón «Ruta», crear o abrir una ruta, usar una ruta visual).
+  // Durante un instante se repite si cambia el espacio libre (el panel termina de animarse); después el zoom ya no se toca solo.
+  let autoFitT = 0;
   function fitRoute(extra) {
     if (!map || !route.length) return;
-    autoFit = true;
+    autoFit = true; clearTimeout(autoFitT); autoFitT = setTimeout(() => { autoFit = false; }, 1400);
     if (route.length === 1) { map.setView([route[0].lat, route[0].lon], Math.max(map.getZoom(), 11), { animate: !(extra && extra.animate === false) }); return; }
     map.fitBounds(L.latLngBounds(route.map(p => [p.lat, p.lon])), fitOpts(extra));
   }
-  // Tras agregar puntos: si alguno quedó fuera del área libre del mapa (o bajo los controles), se encuadra toda la ruta
+  // Tras agregar un punto: si quedó tapado por la ficha o los controles, el mapa solo se desplaza hasta dejarlo a la vista. El zoom no cambia.
   function ensureVisible() {
-    if (!map || !route.length) return;
-    const s = map.getSize(), p = pads(), t = p.t + 24, bt = p.b + 24, lf = Math.max(24, p.l + 8), rt = Math.max(40, p.r + 8);
-    if (route.some(pt => { const c = map.latLngToContainerPoint([pt.lat, pt.lon]); return c.x < lf || c.x > s.x - rt || c.y < t || c.y > s.y - bt; })) fitRoute();
+    if (!map || !route.length || sel == null || !route[sel]) return;
+    reveal(route[sel].lat, route[sel].lon);
   }
   // Deja a la vista un punto aunque la ficha o los controles lo tapen
   function reveal(lat, lon) {
@@ -397,10 +403,9 @@
   // Rutas visuales de ENR 7.1 a 7.8: líneas finas con los puntos de referencia que cita el AIP (cerros, estadio, parques…).
   // Las posiciones salen de los símbolos de las cartas VRC (referenciales, ~1 km). Por defecto solo se dibujan las del origen y el destino de la ruta.
   let vrcKey = '';
-  const vrcAll = () => !!cfg.vrcAll;
   const vrcKeyNow = () => {
     const n = route.length;
-    return [n ? route[0].i : '', n > 1 ? route[n - 1].i : '', n > 1 ? Math.round(R.inv(route[0], route[1]).brg) : '', n > 1 ? Math.round(R.inv(route[n - 1], route[n - 2]).brg) : '', vrcAll() ? 1 : 0, RV.rutas.length, Object.keys(REF).length, PROC ? 1 : 0].join('|');
+    return [n ? route[0].i : '', n > 1 ? route[n - 1].i : '', n > 1 ? Math.round(R.inv(route[0], route[1]).brg) : '', n > 1 ? Math.round(R.inv(route[n - 1], route[n - 2]).brg) : '', RV.rutas.length, Object.keys(REF).length, PROC ? 1 : 0].join('|');
   };
   const rvTitle = r => `${r.grupo}${r.titulo ? ' · ' + r.titulo : ''}`;
   function rvPts(r) {
@@ -421,12 +426,17 @@
   }
   // Por defecto: las salidas del origen y las llegadas al destino que sirven al rumbo de tu ruta (cada ruta del AIP trae su rango de rumbos)
   const inRng = (b, r) => !r || (r[0] <= r[1] ? b >= r[0] && b <= r[1] : b >= r[0] || b <= r[1]);
-  function rvVisible(only) {                       // only = ignorar «Mostrar todas»: solo las que sirven a esta ruta (recomendación)
+  // ¿Sirve esta ruta del AIP al origen, al destino y al rumbo de la ruta que se está armando?
+  function rvMatcher() {
     const n = route.length, o = n ? route[0].i : null, d = n > 1 ? route[n - 1].i : null;
     const outB = n > 1 ? R.inv(route[0], route[1]).brg : null, inB = n > 1 ? R.inv(route[n - 1], route[n - 2]).brg : null;
-    return RV.rutas.filter(r => r.trz && ((!only && vrcAll())
-      || (r.tp === 'S' && o && r.ads.includes(o) && (outB == null || inRng(outB, r.rng)))
-      || (r.tp === 'L' && d && r.ads.includes(d) && (inB == null || inRng(inB, r.rng)))));
+    return r => (r.tp === 'S' && o && r.ads.includes(o) && (outB == null || inRng(outB, r.rng)))
+      || (r.tp === 'L' && d && r.ads.includes(d) && (inB == null || inRng(inB, r.rng)));
+  }
+  // Sin argumentos: todas las rutas con trazado (lo que muestra la capa). only = solo las que sirven a esta ruta (recomendación).
+  function rvVisible(only) {
+    const ok = rvMatcher();
+    return RV.rutas.filter(r => r.trz && (!only || ok(r)));
   }
   // punta de flecha pequeña casi al final de la ruta: indica el sentido sin tapar el mapa
   function dirMark(a, b, col) {
@@ -437,11 +447,12 @@
   function drawVrc() {
     if (!map) return;
     const g = groupLayers.vrc || (groupLayers.vrc = L.layerGroup()); g.clearLayers();
-    for (const r of rvVisible()) {
+    const mine = rvMatcher();
+    for (const r of rvVisible()) {                    // todas las rutas publicadas; las de tu origen, destino y rumbo van más marcadas
       const pts = rvPts(r); if (pts.length < 2) continue;
-      const ll = pts.map(q => [q.lat, q.lon]), col = VRC_COL[r.tp] || VRC_COL.X;
-      g.addLayer(L.polyline(ll, { pane: 'vrc', color: '#ffffff', weight: 4.2, opacity: 0.8, interactive: false, lineJoin: 'round', lineCap: 'round' }));
-      g.addLayer(L.polyline(ll, { pane: 'vrc', color: col, weight: 1.8, opacity: 0.95, interactive: false, lineJoin: 'round', lineCap: 'round' }));
+      const hot = !!mine(r), ll = pts.map(q => [q.lat, q.lon]), col = VRC_COL[r.tp] || VRC_COL.X;
+      g.addLayer(L.polyline(ll, { pane: 'vrc', color: '#ffffff', weight: hot ? 4.2 : 3.2, opacity: hot ? 0.8 : 0.55, interactive: false, lineJoin: 'round', lineCap: 'round' }));
+      g.addLayer(L.polyline(ll, { pane: 'vrc', color: col, weight: hot ? 1.9 : 1.5, opacity: hot ? 0.95 : 0.7, interactive: false, lineJoin: 'round', lineCap: 'round' }));
       g.addLayer(hitLine(ll, 'vrc', () => { if (moving == null) emit('maprv', { r }); }));
       g.addLayer(dirMark(pts[pts.length - 2], pts[pts.length - 1], col));
     }
@@ -469,7 +480,6 @@
     applyGroup('carta');
   }
   function drawCanales() { drawVrc(); drawCarta(); }
-  function setVrcAll(on) { cfg.vrcAll = !!on; saveCfg(); drawVrc(); drawProc(); emit('layers', {}); }
 
   // ---------- procedimientos de Peldehue y La Victoria (ENR 7.17 a 7.24) ----------
   const PROC_COL = { S: '#0a9a3a', L: '#e0222d' };
@@ -480,9 +490,15 @@
       const f = PROC.fijos[k]; return { lat: f.lat, lon: f.lon, name: f.corto || f.n, full: f.n, fix: k, calc: true };
     });
   }
-  function legsInfo(pts) {
-    const out = []; let total = 0;
-    for (let i = 1; i < pts.length; i++) { const r = R.inv(pts[i - 1], pts[i]); total += r.nm; out.push({ a: pts[i - 1].name || label(pts[i - 1], i - 1), b: pts[i].name || label(pts[i], i), nm: r.nm, tc: r.brg, mc: magOf(r.brg) }); }
+  // Ascenso inicial de la salida: el origen del trazado (un aeródromo) lleva pista y altitud de viraje (dep) y el primer tramo parte del punto donde se alcanza esa altitud
+  function withDep(pts, dep) {
+    const a = window.APP, p0 = pts[0];
+    if (!dep || !a || !a.climbOut || pts.length < 2 || !p0 || !p0.arp || !p0.i) return pts;
+    return P.withClimbOut([{ ...p0, dep }, ...pts.slice(1)], a.climbOut, num('ru_var'));
+  }
+  function legsInfo(pts, dep) {
+    const X = withDep(pts, dep), out = []; let total = 0;
+    R.legsOf(X).forEach(l => { const i = l.i; total += l.nm; out.push({ a: X[i - 1].name || label(X[i - 1], i - 1), b: X[i].name || label(X[i], i), nm: l.nm, tc: l.tc, mc: magOf(l.tc), co: l.co || null }); });
     return { legs: out, total };
   }
   function drawProc() {
@@ -490,14 +506,13 @@
     ['proc', 'zi'].forEach(g => { if (groupLayers[g]) groupLayers[g].clearLayers(); else groupLayers[g] = L.layerGroup(); });
     const gp = groupLayers.proc, seen = new Set(), used = new Set();
     const o = route.length ? route[0].i : null, d = route.length > 1 ? route[route.length - 1].i : null;
-    const shown = pr => vrcAll() || (pr.tp === 'S' && pr.ad === o) || (pr.tp === 'L' && pr.ad === d);
+    const mine = pr => (pr.tp === 'S' && pr.ad === o) || (pr.tp === 'L' && pr.ad === d);   // los de tu origen y destino van más marcados
     for (const pr of PROC.procs) {
-      if (!shown(pr)) continue;
       const pts = procPts(pr); if (pts.length < 2) continue;
-      const ll = pts.map(q => [q.lat, q.lon]);
+      const hot = mine(pr), ll = pts.map(q => [q.lat, q.lon]);
       pts.forEach(q => { if (q.fix) used.add(q.fix); });
-      gp.addLayer(L.polyline(ll, { pane: 'procPane', color: '#ffffff', weight: 4, opacity: 0.7, interactive: false, lineJoin: 'round' }));
-      gp.addLayer(L.polyline(ll, { pane: 'procPane', color: PROC_COL[pr.tp], weight: 1.9, opacity: 0.95, dashArray: '5 5', lineCap: 'butt', lineJoin: 'round', interactive: false }));
+      gp.addLayer(L.polyline(ll, { pane: 'procPane', color: '#ffffff', weight: hot ? 4 : 3.2, opacity: hot ? 0.7 : 0.5, interactive: false, lineJoin: 'round' }));
+      gp.addLayer(L.polyline(ll, { pane: 'procPane', color: PROC_COL[pr.tp], weight: hot ? 1.9 : 1.5, opacity: hot ? 0.95 : 0.7, dashArray: '5 5', lineCap: 'butt', lineJoin: 'round', interactive: false }));
       gp.addLayer(hitLine(ll, 'procPane', () => { if (moving == null) emit('mapproc', { proc: pr }); }));
     }
     for (const [k, f] of Object.entries(PROC.fijos)) {
@@ -520,17 +535,18 @@
   function showFocus(spec) {
     clearFocus();
     if (!map || !spec.pts || spec.pts.length < 2) return null;
-    const col = spec.color || '#0b7285', ll = spec.pts.map(q => [q.lat, q.lon]);
-    focusGroup.addLayer(L.polyline(ll, { pane: 'focPane', color: '#fff', weight: 6, opacity: 0.92, interactive: false, lineJoin: 'round', lineCap: 'round' }));
-    focusGroup.addLayer(L.polyline(ll, { pane: 'focPane', color: col, weight: 3, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }));
+    const info = legsInfo(spec.pts, spec.dep), co = info.legs[0] && info.legs[0].co;
+    const col = spec.color || '#0b7285', ll = spec.pts.map(q => [q.lat, q.lon]), llv = co ? [ll[0], [co.lat, co.lon], ...ll.slice(1)] : ll;
+    focusGroup.addLayer(L.polyline(llv, { pane: 'focPane', color: '#fff', weight: 6, opacity: 0.92, interactive: false, lineJoin: 'round', lineCap: 'round' }));
+    focusGroup.addLayer(L.polyline(llv, { pane: 'focPane', color: col, weight: 3, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }));
     spec.pts.forEach((q, i) => {
       if (!q.name) return;
       const el = h('div', null, 'rt-fx' + (q.arp ? ' arp' : '')); el.append(h('i'), h('span', q.name + (q.calc ? ' (calc.)' : '')));
       focusGroup.addLayer(L.marker([q.lat, q.lon], { pane: 'focPane', interactive: false, keyboard: false, icon: L.divIcon({ className: 'rt-fxw', html: el, iconSize: [0, 0] }) }));
     });
-    const info = legsInfo(spec.pts);
+    if (co) focusGroup.addLayer(coMarker(co, spec.dep.alt, 'focPane'));
     info.legs.forEach((lg, i) => {
-      const mid = R.between(spec.pts[i], spec.pts[i + 1], 0.5), el = h('div', `${pad3(lg.mc)}°M · ${nf(lg.nm, lg.nm < 10 ? 1 : 0)} NM`, 'rt-leg pr'); el.style.color = col;
+      const mid = R.between(i === 0 && lg.co ? lg.co : spec.pts[i], spec.pts[i + 1], 0.5), el = h('div', `${pad3(lg.mc)}°M · ${nf(lg.nm, lg.nm < 10 ? 1 : 0)} NM`, 'rt-leg pr'); el.style.color = col;
       focusGroup.addLayer(L.marker([mid.lat, mid.lon], { pane: 'focPane', interactive: false, keyboard: false, icon: L.divIcon({ className: 'rt-legw', html: el, iconSize: [0, 0] }) }));
     });
     focusInfo = { id: spec.id, title: spec.title, ...info };
@@ -547,7 +563,7 @@
     return s.map((q, i) => ({ lat: q[0], lon: q[1], name: i === 0 && ends[0] ? ends[0] : i === s.length - 1 && ends[1] ? ends[1] : '', arp: (i === 0 && ends[0]) || (i === s.length - 1 && ends[1]) ? true : undefined }));
   }
   const showVrc = it => showFocus({ id: it.id, title: `${vrcName(it)} · ${vrcEnds(it)}`, color: VRC_COL[it.t], pts: vrcPts(it) });
-  const showRv = r => showFocus({ id: r.id, title: rvTitle(r), color: VRC_COL[r.tp] || VRC_COL.X, pts: rvPts(r) });
+  const showRv = r => showFocus({ id: r.id, title: rvTitle(r), color: VRC_COL[r.tp] || VRC_COL.X, pts: rvPts(r), dep: r.tp === 'S' ? r.dep : null });
 
   // «Usar» un procedimiento: solo donde tiene sentido, sin cambiar el origen ni el destino sin avisar
   function procUse(pr) {
@@ -591,8 +607,8 @@
           if (/^SC[A-Z]{2}$/.test(f) && adPt(f)) seq.push(adPt(f));
           seq.push(...pts);
           if (/^SC[A-Z]{2}$/.test(l) && adPt(l)) seq.push(adPt(l));
-          ops.insertMany(seq, 0, text);
-        } else if (r.tp === 'S') ops.insertMany(pts, 1, text);
+          ops.insertMany(seq, 0, text, r.tp === 'S' ? r.dep : null);
+        } else if (r.tp === 'S') ops.insertMany(pts, 1, text, r.dep);
         else if (route.length >= 2) ops.insertMany(pts, route.length - 1, text);
         else ops.insertMany(pts, route.length, text);
       },
@@ -634,13 +650,13 @@
     if (r.trz) {
       const p = h('p', null, 'rt-rvp'); p.append(h('b', 'Puntos en el mapa: '), document.createTextNode(rvPts(r).map(q => q.name).join(' → ')));
       d.append(p);
-      if (r.sin && r.sin.length) d.append(h('small', 'Sin posición publicada (no se dibuja): ' + r.sin.join(', ') + '.', 'rt-rvw'));
+      if (r.sin && r.sin.length) d.append(h('small', 'Sin posición (no se dibuja): ' + r.sin.join(', ') + '.', 'rt-rvw'));
       const v = h('button', 'Ver en el mapa con rumbos y distancias', 'rt-pbtn'); v.type = 'button';
       v.addEventListener('click', () => { if (window.APP) window.APP.go('ruta'); setTimeout(() => showRv(r), 60); }); d.append(v);
       const u = rvUse(r), b = h('button', to === 'L' ? 'Agregar los puntos antes del destino' : to === 'S' ? 'Agregar los puntos después del origen' : 'Agregar los puntos a mi ruta', 'rt-pbtn'); b.type = 'button';
       b.disabled = !u.ok; if (!u.ok) b.title = u.why;
       b.addEventListener('click', () => useRv(r)); d.append(b);
-      d.append(h('small', 'Posiciones tomadas de los símbolos de las cartas VRC (ENR 7.9 y 7.10): son referenciales y pueden diferir cerca de 1 km del lugar real. Los rumbos y distancias son entre esos símbolos.', 'rt-rvw'));
+      d.append(h('small', 'Posiciones de las cartas VRC (ENR 7.9 y 7.10): referenciales, pueden diferir cerca de 1 km.', 'rt-rvw'));
     }
     d.append(h('small', `AIP Vol. I, ${r.ref} · edición ${r.fecha}`, 'rt-rvf'));
     return d;
@@ -652,7 +668,7 @@
     box.hidden = !list.length; if (!list.length) return;
     const outB = route.length > 1 ? R.inv(route[0], route[1]).brg : null, inB = route.length > 1 ? R.inv(route[route.length - 1], route[route.length - 2]).brg : null;
     box.append(h('h3', 'Rutas visuales publicadas en el AIP (ENR 7)', 'subhead'));
-    box.append(h('p', 'Texto del AIP tal como se publica: rutas por referencias de terreno, altitudes y comunicaciones. Se abren solo las que coinciden con el rumbo de tu ruta. Prevalecen el AIP vigente y los NOTAM.', 'hint'));
+    box.append(h('p', 'Texto del AIP (ENR 7). Prevalecen el AIP vigente y los NOTAM.', 'hint'));
     const group = (title, items, tp) => {
       if (!items.length) return;
       box.append(h('h4', title, 'rt-rvh'));
@@ -670,15 +686,28 @@
     el.append(h('b', String(i + 1)), h('span', text));
     return L.divIcon({ className: 'rt-wpw', html: el, iconSize: [0, 0] });
   }
+  // Ruta con el ascenso inicial del origen calculado (plan.js, withClimbOut): el primer tramo sale por la pista y vira al alcanzar la altitud de viraje
+  const xr = r => { const a = window.APP; return a && a.climbOut ? P.withClimbOut(r, a.climbOut, num('ru_var')) : r; };
+  const routeX = () => xr(route);
+  const legsX = () => R.legsOf(routeX());
+  // Punto donde termina el ascenso inicial y empieza el viraje hacia el primer waypoint
+  function coMarker(co, alt, pane) {
+    const el = h('div', null, 'rt-co'); el.append(h('i'), h('span', `${nf(alt)} ft`));
+    return L.marker([co.lat, co.lon], { pane, interactive: false, keyboard: false, icon: L.divIcon({ className: 'rt-cow', html: el, iconSize: [0, 0] }) });
+  }
+  let legsKey = '';
   function renderRoute() {
     if (!map) return;
     ptMarkers.forEach(m => map.removeLayer(m)); ptMarkers = [];
     legMarkers.forEach(m => map.removeLayer(m)); legMarkers = [];
-    const ll = route.map(p => [p.lat, p.lon]);
+    const lx = legsX(), co = lx[0] && lx[0].co, dep = route[0] && route[0].dep;
+    legsKey = lx.length ? [lx[0].tc.toFixed(1), lx[0].nm.toFixed(2)].join('|') : '';
+    const ll0 = route.map(p => [p.lat, p.lon]), ll = co ? [ll0[0], [co.lat, co.lon], ...ll0.slice(1)] : ll0;
     if (!routeLine) {
       routeHalo = L.polyline(ll, { pane: 'rutaPane', color: '#ffffff', weight: 7.5, opacity: 0.92, interactive: false, lineJoin: 'round' }).addTo(map);
       routeLine = L.polyline(ll, { pane: 'rutaPane', color: '#c84b12', weight: 3.6, opacity: 1, interactive: false, lineJoin: 'round' }).addTo(map);
     } else { routeHalo.setLatLngs(ll); routeLine.setLatLngs(ll); }
+    if (co && dep) legMarkers.push(coMarker(co, dep.alt, 'rutaPane').addTo(map));
     route.forEach((p, i) => {
       const role = P.role(route.length, i), isMov = moving === i;
       const m = L.marker([p.lat, p.lon], { icon: wpIcon(i, label(p, i), role, sel === i, isMov), draggable: isMov, pane: 'rutaPane', zIndexOffset: sel === i ? 2000 : 1000, keyboard: true, title: `${i + 1}. ${label(p, i)} (${P.roleText(route.length, i).toLowerCase()})`, bubblingMouseEvents: false });
@@ -694,8 +723,8 @@
       m.addTo(map); ptMarkers.push(m);
     });
     for (let i = 1; i < route.length; i++) {
-      const r = R.inv(route[i - 1], route[i]), mid = R.between(route[i - 1], route[i], 0.5);
-      const el = h('div', `${pad3(magOf(r.brg))}°M · ${nf(r.nm, r.nm < 10 ? 1 : 0)} NM`, 'rt-leg');
+      const lg = lx[i - 1], mid = R.between(lg.co || route[i - 1], route[i], 0.5);            // en el primer tramo con salida, la etiqueta va en el trozo desde el viraje
+      const el = h('div', `${pad3(magOf(lg.tc))}°M · ${nf(lg.nm, lg.nm < 10 ? 1 : 0)} NM`, 'rt-leg');
       legMarkers.push(L.marker([mid.lat, mid.lon], { icon: L.divIcon({ className: 'rt-legw', html: el, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'rutaPane' }).addTo(map));
     }
     markInRoute(); scheduleDeclutter();
@@ -708,7 +737,7 @@
   function scheduleDeclutter() { clearTimeout(dcTimer); clearTimeout(dcTimer2); dcTimer = setTimeout(declutter, 90); dcTimer2 = setTimeout(declutter, 480); }
   function declutter() {
     if (!map) return;
-    const root = map.getContainer(), order = ['.rt-wp span', '.leaflet-foc-pane .rt-fx span', '.leaflet-foc-pane .rt-leg', '.rt-leg:not(.pr)', '.rt-leg.pr', '.rt-lw span', '.rt-fx span', '.rt-rf span', '.rt-ad.inroute .rt-lbl', '.rt-ad.t-AP .rt-lbl', '.rt-ad.u-PUB .rt-lbl', '.rt-ad .rt-lbl', '.rt-pp', '.rt-vl'];
+    const root = map.getContainer(), order = ['.rt-wp span', '.leaflet-foc-pane .rt-fx span', '.leaflet-foc-pane .rt-leg', '.rt-leg:not(.pr)', '.rt-co span', '.rt-leg.pr', '.rt-lw span', '.rt-fx span', '.rt-rf span', '.rt-ad.inroute .rt-lbl', '.rt-ad.t-AP .rt-lbl', '.rt-ad.u-PUB .rt-lbl', '.rt-ad .rt-lbl', '.rt-pp', '.rt-vl'];
     root.querySelectorAll('.rt-hide').forEach(e => e.classList.remove('rt-hide'));
     const vr = root.getBoundingClientRect(), placed = [];
     const box = e => { const r = e.getBoundingClientRect(); return r.width ? { l: r.left - 2, t: r.top - 1, r: r.right + 2, b: r.bottom + 1 } : null; };
@@ -765,7 +794,7 @@
   // Detalle por tramo (Información adicional > Espacios aéreos)
   function renderAir() {
     const box = $('rt_air'); if (!box) return; box.replaceChildren();
-    if (route.length < 2) { box.append(h('p', 'Crea una ruta con al menos dos puntos para ver los espacios aéreos que cruza.', 'hint')); return; }
+    if (route.length < 2) { box.append(h('p', 'Agrega al menos dos puntos a la ruta.', 'hint')); return; }
     if (!ESP.length) { box.append(h('p', 'Cargando espacios aéreos…', 'hint')); return; }
     const a = airAnalysis(); if (!a) return;
     const { cx, byId, rel } = a;
@@ -811,7 +840,7 @@
       ESP = d.esp || [];
       if (map) { drawSpaces(); Object.keys(groupLayers).forEach(applyGroup); }
       renderAir(); emit('route', { sel });
-    } catch (e) { hint('No se pudieron cargar los espacios aéreos. Abre la app desde su dirección web o usa la versión de archivo único.'); }
+    } catch (e) { hint('No se pudieron cargar los espacios aéreos.'); }
   }
   async function loadCan() {
     try {
@@ -845,9 +874,13 @@
     } catch (e) { /* sin los procedimientos de Peldehue y La Victoria */ }
   }
   function init() {
-    if (typeof L === 'undefined') { hint('No se pudo cargar el mapa (Leaflet).'); return; }
+    if (typeof L === 'undefined') { hint('No se pudo cargar el mapa.'); return; }
     loadAll();
-    document.addEventListener('c172:calc', () => { renderAir(); });      // cada recálculo (combustible, altitud, declinación) actualiza los avisos
+    document.addEventListener('c172:calc', () => {                         // cada recálculo (combustible, altitud, declinación) actualiza los avisos
+      renderAir();
+      const lx = legsX();                                                  // y, si cambió el ascenso inicial (temperatura, altitud, declinación), el primer tramo
+      if (map && (lx.length ? [lx[0].tc.toFixed(1), lx[0].nm.toFixed(2)].join('|') : '') !== legsKey) renderRoute();
+    });
     const v = $('ru_var'); if (v) v.addEventListener('change', () => { renderRoute(); });
     loadEsp(); loadCan(); loadRv(); loadRef(); loadProc();
     if (A()) A().whenReady(() => {
@@ -884,13 +917,14 @@
     map: () => map, A, types: TYPES, sev: SEV,
     espReady: () => ESP.length > 0, spans, spaceLine, zonesAt, limTxt, airAnalysis, critText, critCls,
     data: { can: () => CAN, rv: () => RV, proc: () => PROC, ref: () => REF },
-    vrcInfo, vrcName, vrcEnds, vrcCands, rvFor, procFor, procPts, legsInfo, procUse, useVrc, useRv, rvUse, rvPts, rvTitle, rvVisible, vrcAll, setVrcAll,
+    vrcInfo, vrcName, vrcEnds, vrcCands, rvFor, procFor, procPts, legsInfo, procUse, useVrc, useRv, rvUse, rvPts, rvTitle, rvVisible,
     showProc, showVrc, showRv, clearFocus, focus: () => focusInfo,
     tmp(lat, lon) { if (!map) return; if (tmpMarker) map.removeLayer(tmpMarker); const el = h('div', null, 'rt-tmp'); el.append(h('i')); tmpMarker = L.marker([lat, lon], { icon: L.divIcon({ className: 'rt-lww', html: el, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'rutaPane' }).addTo(map); },
     clearTmp() { if (tmpMarker && map) { map.removeLayer(tmpMarker); tmpMarker = null; } },
     invalidate() { if (map) { map.invalidateSize({ pan: false }); scheduleDeclutter(); } },
     fitIfAuto() { if (map && autoFit && route.length) fitRoute(); },       // si la ruta sigue encuadrada, se vuelve a encuadrar con el espacio libre nuevo (panel abierto o cerrado)
     // Recomendación de rutas visuales publicadas: solo las que sirven al origen/destino y al rumbo de esta ruta (nada para un vuelo fuera de esas zonas)
+    routeX, xr, legs: legsX,
     recommend() { return { rv: rvVisible(true).filter(r => rvUse(r).ok), proc: procFor().filter(pr => procUse(pr).ok) }; },
     fmtLL, magOf, pad3, nf, STORE_ERR,
   };

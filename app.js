@@ -508,7 +508,7 @@ function condPending(which) {
   if (!t.includes(c[3])) out.push('QNH');
   return out;
 }
-const condMsg = which => { const p = condPending(which); return p.length ? `Sin confirmar: ${p.join(', ')}. Mientras tanto el cálculo usa los valores por defecto de esos campos, que no son datos reales. Toca «Usar el pronóstico» o escribe los del METAR o el ATIS.` : ''; };
+const condMsg = which => { const p = condPending(which); return p.length ? `Sin confirmar: ${p.join(', ')}. El cálculo usa valores por defecto, no datos reales.` : ''; };
 // El peso vacío y el brazo parten con el ejemplo del POH: sirven para probar, no son los de tu matrícula
 const emptyIsExample = () => !!MODEL && Math.abs(num('w_empty') * wf - MODEL.empty.w) < 0.6 && Math.abs(num('a_empty') - MODEL.empty.arm) < 0.006;
 
@@ -549,10 +549,22 @@ function tripParams() {
     info: `Tablas del POH: ${fmt(alt)} ft, ${fmt(rpm)} RPM, ${fmt(cr.tas)} kt TAS, ${fmt(cr.gph * k / ff, 1)} ${unitF()}/h` };
 }
 
+// Ascenso inicial de la salida: NM que se recorren desde el aeródromo hasta la altitud de viraje (tablas del POH, aire en calma, +10 % por cada
+// 10 °C sobre la estándar). null si no se puede calcular (modo manual, altitud bajo el aeródromo o fuera de la tabla del POH).
+function climbOut(p, dep) {
+  if (!p || !dep || !(dep.alt > 0) || $('r_mode').value === 'man') return null;
+  const ad = window.AD && p.i ? window.AD.get(p.i) : null;
+  if (!ad || !Number.isFinite(ad.el) || dep.alt <= ad.el) return null;
+  const a = atmosphere(), dev = num('r_isa'), from = Number.isFinite(a.pa) ? a.pa : ad.el;
+  const c = climbBetween(from, from + (dep.alt - ad.el), Number.isFinite(dev) ? dev : 0);
+  return c.out || !(c.nm > 0) ? null : c.nm;
+}
+// La ruta del mapa con el ascenso inicial calculado en el origen (si tiene pista y altitud de viraje)
+const tripRoute = () => { const r = routePts(), P = window.PLAN; return P && P.withClimbOut ? P.withClimbOut(r, climbOut, num('ru_var')) : r; };
+
 function calcTrip() {
   TRIP = null; enrouteFuel = 0;
-  const pts = routePts(), prm = tripParams();
-  $('rt_cruise').textContent = prm.err ? '' : prm.info + (prm.extra ? ` (incluye +${fmt(prm.extra)} % de consumo sobre el POH)` : '') + '.';
+  const pts = tripRoute(), prm = tripParams();
   if (pts.length < 2) { TRIP = { none: true, prm }; return renderCarga(); }
   if (prm.err) { TRIP = { err: prm.err, prm, pts }; return renderCarga(); }
   const vari = num('ru_var');
@@ -591,7 +603,7 @@ function calcTrip() {
 
 function renderCarga() {
   const V = $('fuel_verdict'), T = TRIP;
-  V.replaceChildren(); $('fuel_tbl').replaceChildren(); $('fuel_phases').replaceChildren(); $('fuel_out').replaceChildren(); $('fuel_ans').replaceChildren(); $('fuel_note').textContent = '';
+  V.replaceChildren(); $('fuel_tbl').replaceChildren(); $('fuel_phases').replaceChildren(); $('fuel_out').replaceChildren(); $('fuel_ans').replaceChildren();
   $('fuel_sub').hidden = true; $('fuel_apply').disabled = true;
   const verdict = (cls, title, text) => { const d = mk('div', null, 'verdict ' + cls); d.append(mk('b', title), mk('span', text)); V.append(d); return d; };
   if (!T || T.none) { verdict('warn', 'Todavía no hay ruta', 'Crea la ruta en el paso 1 y aquí verás si el combustible alcanza.'); return; }
@@ -653,11 +665,6 @@ function renderCarga() {
   const th = mk('thead'), hr = mk('tr'); ['Fase', 'Tiempo', 'Comb.', 'Queda'].forEach(t => hr.append(mk('th', t))); th.append(hr);
   const tf = mk('tfoot'), fr = mk('tr'); fr.append(mk('td', 'Total'), mk('td', hm(T.flightMin / 60)), mk('td', dF(T.total)), mk('td', '')); tf.append(fr);
   $('fuel_tbl').append(th, tb, tf);
-  $('fuel_note').textContent = (prm.poh
-    ? `Ascenso (Fig. 5-7) y crucero (Fig. 5-8) del POH, mezcla pobre, a ${dW(MODEL.cruise.w)} (el POH no corrige por peso: con menos peso rendirá algo mejor)${prm.extra ? `, con +${fmt(prm.extra)} % de consumo` : ''}. `
-    : 'Velocidad y consumo son los que ingresaste en «Tu avión»; el combustible de ascenso se suma una vez. ') +
-    'Cada tramo usa su propio viento. No se modela el descenso: se calcula crucero hasta el destino (del lado conservador). La distancia es en línea recta entre los puntos de la ruta. Valores de avión nuevo: uno con horas de uso consume algo más, por eso existe la reserva.' +
-    (T.alts && T.alts.length > 1 ? ` Con dos alternos, el combustible cubre el más lejano (${alt.ad.i}); el otro (${T.alts.find(a => a !== alt).ad.i}) queda como respaldo en el PVO.` : '');
 }
 
 // ---------- Estado del vuelo (barra de arriba) ----------
@@ -669,7 +676,7 @@ function renderStatus(valid = true) {
   $('seg_arr').textContent = pts.length > 1 && pts[pts.length - 1].i ? pts[pts.length - 1].i : '';
   $('perf_seg_dep').textContent = $('seg_dep').textContent; $('perf_seg_arr').textContent = $('seg_arr').textContent;
   const exEmpty = emptyIsExample();
-  $('plane_sum').textContent = MODEL.nombre + (exEmpty ? ' · peso vacío de ejemplo' : ` · vacío ${dW(num('w_empty') * wf)}`); $('plane_sum').className = exEmpty ? 'warn' : '';
+  $('plane_sum').textContent = MODEL.nombre + (exEmpty ? ' · peso vacío de ejemplo' : ` · vacío ${dW(num('w_empty') * wf)}`); $('plane_sum').className = exEmpty ? 'warn' : ''; $('empty_note').hidden = !exEmpty;
   const goTo = (id, target, open = '') => { const b = $(id); b.dataset.go = target; b.dataset.open = open; };
   $('model_specs').textContent = `MTOW ${dW(LIM.mtow)} · ${dF(LIM.fuelMax, 0)} utilizables · Fuente: ${MODEL.poh}`;
   if (!valid) { ['st_fuel', 'st_wb', 'st_rwy'].forEach(id => setPill(id, 'warn', 'Revisa los datos')); return; }
@@ -721,7 +728,7 @@ window.APP = {
   go: t => go(t), recalc: () => recalc(), params: tripParams, trip: () => TRIP, wb: () => WB, sum: () => SUM,
   fmt, hm, mm, dF, dW, mk, uf: unitF, uw: () => uw(), ff: () => ff, wf: () => wf, num, ptLabel,
   loadFuel, setMet, tankCap: () => LIM.fuelMax, have: () => num('f_gal') * ff, altitude: () => num('r_alt'),
-  model: () => MODEL, atmosphere, variation: () => num('ru_var'), wbState, inEnvelope,
+  model: () => MODEL, atmosphere, variation: () => num('ru_var'), wbState, inEnvelope, climbOut,
   // qué falta confirmar en las condiciones de pista (salida o llegada) y si el peso vacío es el ejemplo del POH
   cond: which => { const s = COND[which]; return { pending: condPending(which), src: s ? s.src : null, at: s ? s.at : null, for: s ? s.for || null : null, edited: !!(s && s.edited) }; },
   emptyIsExample,
@@ -761,8 +768,7 @@ function setModel(id, reset, tankId) {
 }
 
 function renderModelUI() {
-  $('taxi_poh').textContent = `El POH del ${MODEL.nombre.replace('Cessna ', '').replace(' Skyhawk', '')} indica ${fmt(MODEL.climb.allow, 1)} gal (${fmt(MODEL.climb.allow * L_PER_GAL, 1)} L) para arranque, rodaje y despegue. Agrega combustible si el rodaje es largo o hay espera en cabecera.`;
-  $('empty_note').textContent = `Peso vacío y brazo precargados con el ejemplo del POH (${MODEL.empty.nota.replace(/^Ejemplo del POH: /, '')}). Reemplázalos por los de la hoja de peso y balance de tu matrícula.`;
+  $('empty_note').textContent = 'Peso vacío y brazo de ejemplo del POH: reemplázalos por los de tu matrícula.';
 }
 
 function sheetTable(sh, m) {
@@ -918,10 +924,10 @@ const OUTPUT_IDS = ['wb_res', 'wb_msgs', 'chart', 'atm_out', 'a_atm_out', 'to_ou
 function setPerfWeights() {
   const to = Math.round(TOW / wf), ld = Math.round(Math.max(0, TOW - enrouteFuel * LIM.lbPerGal) / wf);
   $('to_w').value = to; $('ld_w').value = ld;
-  $('to_wtxt').textContent = `Peso de despegue ${dW(TOW)}, con el combustible y la carga de más arriba.`;
+  $('to_wtxt').textContent = `Peso de despegue ${dW(TOW)}`;
   $('ld_wtxt').textContent = enrouteFuel > 0
-    ? `Peso de aterrizaje ${dW(TOW - enrouteFuel * LIM.lbPerGal)}: el de despegue menos el combustible que quemas en la ruta (${dF(enrouteFuel)}).`
-    : `Peso de aterrizaje ${dW(TOW)}: sin ruta no se descuenta combustible (del lado conservador).`;
+    ? `Peso de aterrizaje ${dW(TOW - enrouteFuel * LIM.lbPerGal)}`
+    : `Peso de aterrizaje ${dW(TOW)}`;
 }
 function recalc() {
   syncConds();
@@ -933,7 +939,6 @@ function recalc() {
     OUTPUT_IDS.forEach(id => $(id).replaceChildren());
     $('fuel_apply').disabled = true; $('fuel_sub').hidden = true;
     Object.keys(SUM).forEach(k => { SUM[k] = null; });
-    $('fuel_note').textContent = '';
     TOW = enrouteFuel = 0; TRIP = null; WB = null;
     renderStatus(false);
     document.dispatchEvent(new CustomEvent('c172:calc', { detail: { ok: false } }));

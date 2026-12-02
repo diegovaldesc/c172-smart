@@ -49,8 +49,8 @@
     const pts = route(), A = APP();
     if (busy || pts.length < 2) return false;
     const prm = A.params();
-    if (prm.err) { status('Revisa la altitud y las RPM de crucero: ' + prm.err, 'bad'); return false; }
-    busy = true; $('vi_fetch').disabled = true; status('Consultando el pronóstico…');
+    if (prm.err) { status('Revisa la altitud y las RPM: ' + prm.err, 'bad'); return false; }
+    busy = true; $('vi_fetch').disabled = true; status('Consultando…');
     $('vi_msg').replaceChildren();
     try {
       const etd = etdMs(), res = await V.fetchPlan({ pts, tas: prm.tas, etdMs: etd, paFt: prm.alt });
@@ -61,13 +61,13 @@
       const temps = res.legs.filter(l => !l.err && l.tmp != null).map(l => l.tmp);
       DATA.tmp = temps.length ? { at: now, alt: prm.alt, t: temps.reduce((a, b) => a + b, 0) / temps.length } : null;
       save();
-      if (errs) status(`La hora de salida (${dayhm(etd)}) queda fuera del pronóstico disponible (desde ayer hasta 3 días). Elige otra hora o escribe el viento a mano.`, 'bad');
-      else status(`Viento en vivo obtenido a las ${hhmm(now)}: pronóstico de modelo para ${dayhm(etd)}, a ${nf(prm.alt)} ft.`, 'ok');
-      if (res.legs.some(l => l.clamp === 'low')) $('vi_msg').append(mk('div', 'En parte de la ruta, a esa altitud el relieve del modelo queda sobre el nivel de vuelo: ahí se usó el viento más bajo disponible. Verifícalo con otras fuentes.', 'msg warn'));
+      if (errs) status(`${dayhm(etd)} queda fuera del pronóstico (de ayer a 3 días): cambia la hora o escribe el viento.`, 'bad');
+      else status(`Viento en vivo de las ${hhmm(now)}, para ${dayhm(etd)}.`, 'ok');
+      if (res.legs.some(l => l.clamp === 'low')) $('vi_msg').append(mk('div', 'En parte de la ruta el relieve del modelo queda sobre tu altitud: se usó el viento más bajo disponible. Verifícalo.', 'msg warn'));
       A.recalc();
       return !errs;
     } catch (e) {
-      status('No se pudo obtener el viento (sin internet o el servicio no responde). Escríbelo a mano en la tabla: la app sigue funcionando.', 'bad');
+      status('Sin conexión: escribe el viento en la tabla.', 'bad');
       return false;
     } finally { busy = false; $('vi_fetch').disabled = false; }
   }
@@ -77,7 +77,7 @@
   const num = s => { const v = parseInt(String(s).replace(/\D/g, ''), 10); return Number.isFinite(v) ? v : null; };
   function srcText(p, q) {
     const w = windOf(p, q);
-    if (!w) return 'sin dato: se supone calma';
+    if (!w) return 'sin dato';
     if (w.src === 'mano') return 'a mano';
     return w.stale ? 'en vivo, DESACTUALIZADO: actualízalo' : `en vivo, ${hhmm(w.at)}`;
   }
@@ -87,7 +87,6 @@
     $('vi_fetch').disabled = pts.length < 2 || busy;
     $('vi_same').disabled = pts.length < 3;
     $('vi_same').hidden = pts.length < 3;
-    $('vi_legend').textContent = 'Dirección = de dónde viene el viento, en grados verdaderos (como en un mapa): 270° y 15 kt es viento del oeste de 15 nudos. Si cambias un valor queda «a mano».';
     if (pts.length < 2) { tbl.replaceChildren(); rowsSig = ''; if (!busy) status('', ''); return; }
     const sig = pts.map((p, i) => i ? legKey(pts[i - 1], p) : '').join('|');
     const lab = (p, i) => A.ptLabel(p, i);
@@ -136,11 +135,11 @@
     if (pts.length < 2) return;
     if (!live.length) {
       const any = pts.slice(1).some((q, i) => windOf(pts[i], q));
-      if (!any) status('Todavía no hay viento: los cálculos suponen aire en calma. Toca «Obtener viento en vivo» o escríbelo a mano.', 'warn');
-      else status('Viento escrito a mano.', '');
+      if (!any) status('Sin viento: se supone calma.', 'warn');
+      else status('Viento a mano.', '');
     } else {
       const last = Math.max(...live.map(w => w.at)), stale = live.some(w => w.stale);
-      status(stale ? `El viento en vivo de las ${hhmm(last)} está desactualizado o es de otra hora o altitud: actualízalo.` : `Viento en vivo de las ${hhmm(last)} (pronóstico de modelo para ${dayhm(live[0].etd)}).`, stale ? 'warn' : 'ok');
+      status(stale ? `Viento en vivo de las ${hhmm(last)} desactualizado: actualízalo.` : `Viento en vivo de las ${hhmm(last)}, para ${dayhm(live[0].etd)}.`, stale ? 'warn' : 'ok');
     }
     void s;
     const box = $('vi_msg');
@@ -165,15 +164,15 @@
   };
   async function useMet(which) {
     const note = $(which + '_met_note'), btn = $(which + '_met');
-    if (route().length < 2) { note.textContent = 'Primero crea la ruta con origen y destino (paso 1).'; return; }
-    btn.disabled = true; note.textContent = 'Consultando el pronóstico…';
+    if (route().length < 2) { note.textContent = 'Falta el origen y el destino.'; return; }
+    btn.disabled = true; note.textContent = 'Consultando…';
     if (!metOk()) await fetchWind();
     btn.disabled = false;
     const m = DATA.met && metOk() ? DATA.met[which] : null;
-    if (!m || m.dir == null) { note.textContent = 'No se pudo obtener el pronóstico (sin internet o la hora de salida está fuera de su alcance). Escribe las condiciones a mano.'; return; }
+    if (!m || m.dir == null) { note.textContent = 'Sin pronóstico: escribe las condiciones.'; return; }
     const when = which === 'dep' ? DATA.met.etd : DATA.met.etaMs;
     APP().setMet(which, m, when);
-    note.textContent = `Pronóstico de modelo para ${dayhm(when)}: viento ${pad3(m.dir)}° verdadero (${pad3(((m.dir - APP().variation()) % 360 + 360) % 360)}° magnético) ${nf(m.spd)} kt, ${nf(m.tmp, 0)} °C, ${nf(m.qnh, 0)} hPa (presión a nivel del mar del modelo, parecida al QNH). Es referencial: confírmalo con el METAR o el ATIS.`;
+    note.textContent = `Pronóstico para ${dayhm(when)} (referencial; confirma con el METAR).`;
   }
 
   // ---------- eventos ----------

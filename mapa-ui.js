@@ -18,7 +18,7 @@
   const when = d => { try { return new Date(d).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
   const hhmm = d => d ? d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : '';
   const isMobile = () => window.matchMedia('(max-width: 899px)').matches;
-  const routeNm = r => R.legsOf(r).reduce((s, l) => s + l.nm, 0);
+  const routeNm = r => R.legsOf(M.xr ? M.xr(r) : r).reduce((s, l) => s + l.nm, 0);     // con el ascenso inicial de la salida, si la ruta lo trae
   const field = (text, input, cls) => { const l = h('label', null, 'fld' + (cls ? ' ' + cls : '')); l.append(document.createTextNode(text), input); return l; };
   const input = (value, o = {}) => { const i = document.createElement('input'); i.type = o.type || 'text'; i.value = value || ''; i.dataset.nosave = '1'; i.autocomplete = 'off'; i.autocapitalize = o.cap || 'sentences'; i.spellcheck = false; if (o.max) i.maxLength = o.max; if (o.ph) i.placeholder = o.ph; if (o.mode) i.inputMode = o.mode; if (o.aria) i.setAttribute('aria-label', o.aria); i.setAttribute('autocorrect', 'off'); return i; };
 
@@ -132,9 +132,9 @@
   function fixDetails(c) {
     const f = c.f, d = f.desde, rosa = x => x.brg;
     return details('Cómo se calculó esta posición', box => {
-      box.append(h('p', `El AIP publica este punto como rumbo y distancia desde cada aeródromo, sin coordenadas: ${d.SCPD.nm} NM al ${rosa(d.SCPD)} de Peldehue (SCPD) y ${d.SCVH.nm} NM al ${rosa(d.SCVH)} de La Victoria de Chacabuco (SCVH).`, 'kv'));
-      box.append(h('p', f.cruzado ? 'La posición cumple con los dos aeródromos a la vez (distancias y rumbos).' : `Los dos aeródromos dan posiciones que difieren en ${nf(f.sep, 1)} NM; se usó el promedio.`, 'kv'));
-      box.append(h('p', 'Es una posición calculada y referencial. Confirma el punto en el terreno y en el AIP (ENR 7.17 a 7.22).', 'kv'));
+      box.append(h('p', `${d.SCPD.nm} NM al ${rosa(d.SCPD)} de SCPD · ${d.SCVH.nm} NM al ${rosa(d.SCVH)} de SCVH`, 'kv'));
+      box.append(h('p', f.cruzado ? 'Coinciden los dos aeródromos.' : `Los dos aeródromos difieren en ${nf(f.sep, 1)} NM: se usó el promedio.`, 'kv'));
+      box.append(h('p', 'Posición calculada, referencial. Confirma en el AIP (ENR 7.17 a 7.22).', 'kv'));
       if (f.espera) box.append(h('p', f.espera + '.', 'kv'));
     });
   }
@@ -154,9 +154,9 @@
       body.append(co);
       if (c.kind === 'ad') body.append(h('p', adMeta(c.ad), 'kv'));
       if (c.kind === 'pub') body.append(h('p', [c.p.d, c.p.dms].filter(Boolean).join(' · '), 'kv'));
-      if (c.kind === 'calc') body.append(h('p', c.f.n + (c.f.corto && c.f.corto !== c.f.n ? ` (en la ruta: ${c.f.corto})` : ''), 'kv'), h('p', 'Posición calculada a partir de datos del AIP; es referencial.', 'note warn'));
-      if (c.kind === 'lib') body.append(h('p', 'Waypoint propio guardado en este dispositivo.', 'kv'));
-      if (c.kind === 'ref') body.append(h('p', c.r.n + ' · ' + c.r.f, 'kv'), h('p', 'Posición tomada de la carta VRC (ENR 7.9 y 7.10): es referencial y puede diferir cerca de 1 km del lugar real.', 'note warn'));
+      if (c.kind === 'calc') body.append(h('p', c.f.n + (c.f.corto && c.f.corto !== c.f.n ? ` (en la ruta: ${c.f.corto})` : ''), 'kv'), h('p', 'Posición calculada, referencial.', 'note warn'));
+      if (c.kind === 'lib') body.append(h('p', 'Waypoint propio.', 'kv'));
+      if (c.kind === 'ref') body.append(h('p', c.r.n + ' · ' + c.r.f, 'kv'), h('p', 'Posición de la carta VRC: referencial, puede diferir cerca de 1 km.', 'note warn'));
       if (editable) {
         nameI = input('', { max: P.NAME_MAX, ph: 'Ej. Cancha de Colina', aria: 'Nombre del punto (opcional)' });
         body.append(field('Nombre (opcional)', nameI));
@@ -215,7 +215,7 @@
       body.append(h('p', `${P.roleText(r.length, i)} · ${off ? (p.i ? 'Aeródromo del AIP' : p.c ? 'Punto calculado a partir del AIP' : 'Punto publicado en el AIP') : 'Punto propio'}`, 'kv'));
       if (off) {
         const co = h('div', null, 'coords'); co.append(document.createTextNode(fmtLL(p)), h('small', P.fmtCoords(p, 'dec'))); body.append(co);
-        body.append(h('p', 'Las coordenadas oficiales no se pueden cambiar. Si necesitas otra posición, crea una copia propia: se mantiene en la misma ubicación y ya puedes editarla y moverla.', 'note'));
+        body.append(h('p', 'Las coordenadas oficiales no se editan: crea una copia propia.', 'note'));
         const b = h('button', null, 'opt'); b.type = 'button'; b.append(icon('copy'));
         const t = h('span'); t.append(document.createTextNode('Crear una copia propia'), h('small', `«${label(p, i)} (copia)»: reemplaza a este punto en la ruta`)); b.append(t);
         b.addEventListener('click', () => { M.ops.personalCopy(i); openEdit(i); });
@@ -232,7 +232,6 @@
       const inLib = p.id && M.lib().some(w => w.id === p.id);
       const l = h('label', null, 'chk'); chk = document.createElement('input'); chk.type = 'checkbox'; chk.dataset.nosave = '1'; chk.checked = !!inLib; chk.disabled = !!inLib;
       l.append(chk, h('span', inLib ? 'Guardado en Mis waypoints' : 'Guardar en Mis waypoints')); body.append(l);
-      body.append(h('p', 'Mover en el mapa: usa el botón «Mover» de la lista. El mapa nunca mueve un punto por sí solo.', 'kv'));
       body._check = check; body._err = er;
     }, foot => {
       foot.append(btn('Cancelar', 'sec', () => closeSheet()));
@@ -259,21 +258,15 @@
       body.replaceChildren();
       const v = M.vista(), seg = h('div', null, 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Vista del mapa');
       [['simple', 'Simple'], ['detalle', 'Detalle']].forEach(([id, t]) => { const b = h('button', t); b.type = 'button'; b.className = v === id ? 'on' : ''; b.setAttribute('aria-pressed', String(v === id)); b.addEventListener('click', () => { M.setVista(id); draw($('rt_sheet_b')); }); seg.append(b); });
-      body.append(seg, h('p', v === 'simple' ? 'Vista simple: aeródromos, tus waypoints, las zonas prohibidas, restringidas y peligrosas, y las rutas visuales de tu origen y destino.' : v === 'detalle' ? 'Vista de detalle: todas las capas. Puede haber líneas y etiquetas encimadas; acerca el mapa para separarlas.' : 'Vista personalizada: tú eliges qué capas se dibujan.', 'kv'));
+      body.append(seg);
       let sec = '';
       M.groups.forEach(g => {
         if (g.sec !== sec) { sec = g.sec; body.append(h('h3', sec)); }
         const row = h('label', null, 'rt-lrow'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.nosave = '1'; cb.checked = M.groupOn(g.id);
         cb.addEventListener('change', () => { M.setGroup(g.id, cb.checked); draw($('rt_sheet_b')); });
         const sw = h('span', null, 'rt-sw'); g.sw.forEach(c => { const i = h('i'); i.style.background = c; sw.append(i); });
-        const t = h('span', null, 't'); t.append(h('b', g.label), h('small', g.help));
+        const t = h('span', null, 't'); t.append(h('b', g.label));
         row.append(cb, sw, t); body.append(row);
-        if (g.id === 'vrc') {
-          const r2 = h('label', null, 'rt-lrow sub'), c2 = document.createElement('input'); c2.type = 'checkbox'; c2.dataset.nosave = '1'; c2.checked = M.vrcAll();
-          c2.addEventListener('change', () => { M.setVrcAll(c2.checked); draw($('rt_sheet_b')); });
-          const t2 = h('span', null, 't'); t2.append(h('b', 'Mostrar todas, no solo las de mi origen y destino'), h('small', 'Incluye también los procedimientos de Peldehue y La Victoria.'));
-          r2.append(c2, h('span', null, 'rt-sw'), t2); body.append(r2);
-        }
       });
       body.append(h('h3', 'Fondo'));
       [['osm', 'Calles (OpenStreetMap)'], ['topo', 'Relieve (OpenTopoMap)'], ['none', 'Sin fondo (solo espacios aéreos)']].forEach(([id, t]) => {
@@ -285,7 +278,6 @@
       const lg = h('div', null, 'rt-legend');
       [['lg-o', 'Origen'], ['lg-m', 'Punto intermedio'], ['lg-d', 'Destino'], ['lg-s', 'Punto seleccionado'], ['lg-w', 'Waypoint propio'], ['lg-f', 'Punto calculado del AIP']].forEach(([c, t]) => { const s = h('span', null, 'lg'); s.append(h('i', null, c), document.createTextNode(t)); lg.append(s); });
       body.append(lg);
-      body.append(h('p', 'Ocultar una capa solo la quita del dibujo. El análisis de espacios aéreos de tu ruta sigue activo y su resultado aparece en «Mi ruta». Que un espacio no se vea no significa que tu ruta esté libre de él.', 'note'));
     };
     sheet('layers', 'Capas del mapa', draw, foot => foot.append(btn('Listo', 'primary', () => closeSheet())));
   }
@@ -294,9 +286,9 @@
   function openCoords() {
     let ci = null, go = null, cur = null;
     sheet('coords', 'Añadir waypoint', body => {
-      const o1 = h('button', null, 'opt'); o1.type = 'button'; o1.append(icon('search')); const t1 = h('span'); t1.append(document.createTextNode('Buscar aeródromo o punto'), h('small', 'Por código, nombre o waypoint guardado')); o1.append(t1);
+      const o1 = h('button', null, 'opt'); o1.type = 'button'; o1.append(icon('search')); const t1 = h('span'); t1.append(document.createTextNode('Buscar aeródromo o punto')); o1.append(t1);
       o1.addEventListener('click', () => { closeSheet(true); $('rt_q').focus(); });
-      const o2 = h('button', null, 'opt'); o2.type = 'button'; o2.append(icon('pin')); const t2 = h('span'); t2.append(document.createTextNode('Tocar el mapa'), h('small', 'Toca el lugar donde quieres el punto')); o2.append(t2);
+      const o2 = h('button', null, 'opt'); o2.type = 'button'; o2.append(icon('pin')); const t2 = h('span'); t2.append(document.createTextNode('Tocar el mapa')); o2.append(t2);
       o2.addEventListener('click', () => { closeSheet(true); toast('Toca el mapa donde quieres el punto.'); });
       body.append(o1, o2);
       ci = input('', { cap: 'characters', mode: 'text', ph: '-33.4569 -70.5472', aria: 'Coordenadas' });
@@ -332,7 +324,6 @@
       const fb = h('p', null, 'ok'); er = errBox(); setErr(er, '');
       body.append(fb, er, h('p', P.FORMATS, 'fmts'));
       ci.addEventListener('input', () => { const q = P.parseCoords(ci.value); if (q.ok) { fb.textContent = `Reconocido: ${fmtLL(q)}`; setErr(er, ''); M.tmp(q.lat, q.lon); } else { fb.textContent = ''; setErr(er, ci.value.trim() ? q.err : ''); } });
-      body.append(h('p', 'Se guarda en este dispositivo y aparece en el mapa en la capa «Mis waypoints».', 'kv'));
     }, foot => {
       foot.append(btn('Cancelar', 'sec', () => closeSheet()));
       foot.append(btn('Guardar', 'primary', () => {
@@ -363,7 +354,7 @@
       ni = input(canUpd ? m.nm : suggestName(), { max: P.NAME_MAX, aria: 'Nombre de la ruta' });
       body.append(field('Nombre de la ruta', ni));
       er = errBox(); setErr(er, ''); body.append(er);
-      body.append(h('p', `${plural(r.length, 'punto', 'puntos')} · ${nf(routeNm(r))} NM. Se guarda solo en este dispositivo: no se sincroniza con otros. Para llevarla a otro, exporta un respaldo.`, 'kv'));
+      body.append(h('p', `${plural(r.length, 'punto', 'puntos')} · ${nf(routeNm(r))} NM`, 'kv'));
       ni.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); done(M.saveApi.save(ni.value, !canUpd)); } });
     }, foot => {
       foot.append(btn('Cancelar', 'sec', () => closeSheet()));
@@ -379,7 +370,7 @@
   function openDelete(kind, id) {
     const item = kind === 'route' ? M.saved().find(x => x.id === id) : M.lib().find(x => x.id === id); if (!item) return;
     sheet('delete', kind === 'route' ? 'Eliminar ruta guardada' : 'Eliminar waypoint', body => {
-      body.append(h('p', kind === 'route' ? `¿Eliminar la ruta «${item.nm}»? La ruta que tienes abierta en el mapa no cambia.` : `¿Eliminar el waypoint «${item.nm}»? Los puntos que ya agregaste a una ruta se conservan.`, 'kv'));
+      body.append(h('p', kind === 'route' ? `¿Eliminar la ruta «${item.nm}»?` : `¿Eliminar el waypoint «${item.nm}»? Los puntos ya agregados a una ruta se conservan.`, 'kv'));
     }, foot => {
       foot.append(btn('Cancelar', 'sec', () => closeSheet()));
       foot.append(btn('Eliminar', 'sec bad', () => {
@@ -395,7 +386,7 @@
   function legsTable(info) {
     const box = h('div');
     info.legs.forEach(l => { const r = h('div', null, 'leg'); r.append(h('b', pad3(l.mc) + '°'), h('span', `${l.a} → ${l.b}`), h('em', nf(l.nm, 1) + ' NM')); box.append(r); });
-    box.append(h('p', `Rumbos magnéticos (declinación ${nf(parseFloat($('ru_var').value) || 0, 1)}° E) y distancias entre puntos. Total ${nf(info.total, 1)} NM.`, 'kv'));
+    box.append(h('p', `Rumbos magnéticos (declinación ${nf(parseFloat($('ru_var').value) || 0, 1)}° E) · Total ${nf(info.total, 1)} NM`, 'kv'));
     return box;
   }
   function openProc(pr) {
@@ -404,7 +395,7 @@
       body.append(h('p', `${pr.tp === 'S' ? 'Salida' : 'Llegada'} VFR · ${ad.n} (${pr.ad}) · ${ad.ref}`, 'kv'));
       const pts = M.procPts(pr);
       if (pts.length >= 2) body.append(legsTable(M.legsInfo(pts)));
-      else body.append(h('p', 'Esta salida no tiene un trazo en el mapa: las referencias de terreno que usa no tienen posición publicada.', 'note warn'));
+      else body.append(h('p', 'Sin trazo en el mapa: sus referencias no tienen posición.', 'note warn'));
       if (pr.alt) body.append(h('p', 'Altitudes: ' + pr.alt, 'kv'));
       if (pr.nota) body.append(h('p', pr.nota, 'kv'));
       body.append(details('Texto del AIP', c => {
@@ -412,7 +403,7 @@
         if (pr.omite && pr.omite.length) c.append(h('p', 'Referencias de terreno sin posición publicada (no se dibujan): ' + pr.omite.join(', ') + '.', 'kv'));
         c.append(h('p', 'Comunicaciones: ' + ad.com + '.', 'kv'), h('p', 'Circuito de tránsito: ' + ad.circuito, 'kv'), h('p', pr.ref, 'kv'));
       }));
-      body.append(h('p', 'Los puntos se calculan desde el rumbo y la distancia que publica el AIP; son referenciales. Prevalecen el AIP vigente y los NOTAM.', 'note'));
+      body.append(h('p', 'Posiciones referenciales. Prevalecen el AIP vigente y los NOTAM.', 'note'));
       if (!use.ok) body.append(h('p', use.why, 'kv'));
     }, foot => {
       foot.append(btn('Quitar del mapa', 'sec', () => { M.clearFocus(); closeSheet(); }));
@@ -425,14 +416,14 @@
     sheet('rv', M.rvTitle(r), body => {
       body.append(h('p', `${tipo} visual · ${r.ads.join(' / ')} · AIP ${r.ref}`, 'kv'));
       if (pts.length >= 2) body.append(legsTable(M.legsInfo(pts)));
-      else body.append(h('p', 'Esta ruta no tiene un trazo en el mapa: las referencias de terreno que usa no tienen posición.', 'note warn'));
+      else body.append(h('p', 'Sin trazo en el mapa: sus referencias no tienen posición.', 'note warn'));
       if (r.sin && r.sin.length) body.append(h('p', 'Sin posición publicada (no se dibuja): ' + r.sin.join(', ') + '.', 'kv'));
       body.append(details('Texto del AIP', c => {
         c.append(h('p', r.texto, 'kv'));
         if (r.com) c.append(h('p', 'Comunicaciones: ' + r.com, 'kv'));
         c.append(h('p', `AIP Vol. I, ${r.ref} · edición ${r.fecha}`, 'kv'));
       }));
-      body.append(h('p', 'Las posiciones salen de los símbolos de las cartas VRC (ENR 7.9 y 7.10): son referenciales y pueden diferir cerca de 1 km del lugar real. Rumbos y distancias son entre esos símbolos. Prevalecen el AIP vigente y los NOTAM.', 'note'));
+      body.append(h('p', 'Posiciones de las cartas VRC: referenciales, pueden diferir cerca de 1 km. Prevalecen el AIP vigente y los NOTAM.', 'note'));
       if (!use.ok) body.append(h('p', use.why, 'kv'));
     }, foot => {
       foot.append(btn('Quitar del mapa', 'sec', () => { M.clearFocus(); closeSheet(); }));
@@ -469,7 +460,6 @@
   function startForm(body) {
     const s = st;
     if (s.hint) body.append(h('p', s.hint, 'note warn'));
-    if (!s.hasRoute) body.append(h('p', 'Elige de dónde sales y a dónde vas. El alterno es opcional. Después agregas los waypoints del recorrido.', 'kv'));
     const row = (lab, pt, view, empty, req) => {
       const w = h('div', null, 'rt-srowwrap'), b = h('button', null, 'rt-srow' + (pt ? ' set' : '')); b.type = 'button';
       const t = h('span'); t.append(h('small', lab + (req ? '' : ' (opcional)')), h('b', pt ? ptText(pt) : empty)); b.append(t, icon('next'));
@@ -489,11 +479,9 @@
     if (s.o && s.d) {
       const inv = R.inv(s.o, s.d);
       body.append(inv.nm < 0.1
-        ? h('p', 'El origen y el destino son el mismo lugar: agrega waypoints para definir el recorrido.', 'note')
-        : h('p', `Línea recta: ${nf(inv.nm, inv.nm < 10 ? 1 : 0)} NM · rumbo magnético ${pad3(magOf(inv.brg))}°. Los waypoints la ajustan.`, 'note'));
+        ? h('p', 'Origen y destino coinciden: agrega waypoints.', 'note')
+        : h('p', `Línea recta: ${nf(inv.nm, inv.nm < 10 ? 1 : 0)} NM · rumbo magnético ${pad3(magOf(inv.brg))}°`, 'note'));
     }
-    if (s.a.length > 1) body.append(h('p', 'Con dos alternos, el combustible se calcula para el más lejano.', 'kv'));
-    body.append(h('p', 'Puedes cambiar el origen, el destino o los alternos cuando quieras desde «Mi ruta».', 'kv'));
   }
   function startFoot(foot) {
     const s = st;
@@ -530,7 +518,7 @@
       if (!t) {
         const rec = recentGet().map(adObj).filter(a => a && a.lat != null);
         if (rec.length) { box.append(h('div', 'Usados hace poco', 'adgroup')); rec.forEach(adItem); }
-        else box.append(h('p', 'Escribe el código (SCTB), el nombre o la ciudad.', 'adnote'));
+        else box.append(h('p', 'Código, nombre o ciudad.', 'adnote'));
         return;
       }
       const ads = AD.search(t, 8).filter(a => a.lat != null);
@@ -541,7 +529,7 @@
         const pc = P.parseCoords(t);
         if (pc.ok) { box.append(h('div', 'Coordenadas', 'adgroup')); item('◎', fmtLL(pc), 'Usar este punto', '', { lat: pc.lat, lon: pc.lon }); }
       }
-      if (!box.childNodes.length) box.append(h('p', 'Sin coincidencias. Prueba con el código (SCTB), parte del nombre o la ciudad.', 'adnote'));
+      if (!box.childNodes.length) box.append(h('p', 'Sin coincidencias.', 'adnote'));
     };
     inp.addEventListener('input', fill);
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = box.querySelector('button:not(:disabled)'); if (f) f.click(); } });
@@ -559,7 +547,7 @@
   }
   // Mientras no haya origen y destino, todo lo que se quiera agregar parte por el asistente
   function startFrom(c) {
-    const hint = c && (c.kind === 'ad' || c.kind === 'lib') ? null : 'Primero elige el origen y el destino; después agregas los waypoints.';
+    const hint = c && (c.kind === 'ad' || c.kind === 'lib') ? null : 'Elige primero el origen y el destino.';
     openStart({ prefill: c, hint });
   }
   let autoDone = false;
@@ -575,17 +563,15 @@
     const near = P.findNear(M.lib(), p.lat, p.lon, 0.05); let ni, er;
     const done = (nm, msg) => { closeSheet(true); if (!M.groupOn('wp')) M.setGroup('wp', true); toast(msg(nm)); };
     sheet('savewp', 'Guardar waypoint', body => {
-      body.append(h('p', 'Queda guardado con su nombre y aparece siempre en el mapa, aunque borres la ruta.', 'kv'));
       const co = h('div', null, 'coords'); co.append(document.createTextNode(fmtLL(p)), h('small', P.fmtCoords(p, 'dec'))); body.append(co);
       ni = input(p.nm || '', { max: P.NAME_MAX, ph: 'Ej. Cancha de Colina', aria: 'Nombre del waypoint' });
       body.append(field('Nombre', ni));
       er = errBox(); setErr(er, ''); body.append(er);
       ni.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
       if (near) {
-        body.append(h('p', `Ya tienes «${near.nm}» en este lugar. Puedes usarlo en vez de crear otro.`, 'note warn'));
+        body.append(h('p', `Ya tienes «${near.nm}» en este lugar.`, 'note warn'));
         body.append(btn(`Usar «${near.nm}»`, 'rt-act', () => { M.ops.edit(i, { nm: near.nm, id: near.id }); done(near.nm, n => `«${n}» ya estaba guardado: quedó vinculado a este punto.`); }, 'check'));
       }
-      body.append(h('p', 'Se guarda en este dispositivo. Para no perderlo si limpias el navegador, haz un respaldo en «Guardadas».', 'kv'));
     }, foot => {
       foot.append(btn('Cancelar', 'sec', () => closeSheet()));
       foot.append(btn('Guardar', 'primary', save));
@@ -642,7 +628,7 @@
     return label(p, 0) && (p.w || p.nm) ? (p.w || p.nm) : 'Punto sin nombre';
   }
   function renderPoints() {
-    const ol = $('rt_pts'), r = M.route(), sel = M.selected(), mv = M.moving(); ol.replaceChildren();
+    const ol = $('rt_pts'), r = M.route(), sel = M.selected(), mv = M.moving(), legs = M.legs(); ol.replaceChildren();
     const unsaved = new Set(P.unsavedIdx(r, M.lib()));          // puntos propios que todavía no están en Mis waypoints
     r.forEach((p, i) => {
       const role = P.role(r.length, i), isSel = i === sel, li = h('li', null, 'rt-pt' + (isSel ? ' sel' : ''));
@@ -653,8 +639,8 @@
       const nm = h('span', null, 'rt-nm'), em = h('em', pointTitle(p));
       const tag = P.kind(p) === 'user' ? (unsaved.has(i) ? 'sin guardar' : 'guardado') : P.kind(p) === 'calc' ? 'calculado' : P.kind(p) === 'pub' ? 'AIP' : '';
       if (tag) em.append(h('span', tag, 'rt-tag' + (unsaved.has(i) ? ' warn' : '')));
-      const leg = i > 0 ? R.inv(r[i - 1], p) : null;
-      nm.append(em, h('small', `${P.roleText(r.length, i)}${leg ? ` · ${pad3(magOf(leg.brg))}°M · ${nf(leg.nm, leg.nm < 10 ? 1 : 0)} NM desde el ${i}` : ''}`, 'rt-role'));
+      const leg = i > 0 ? legs[i - 1] : null;
+      nm.append(em, h('small', `${P.roleText(r.length, i)}${leg ? ` · ${pad3(magOf(leg.tc))}°M · ${nf(leg.nm, leg.nm < 10 ? 1 : 0)} NM desde el ${i}` : ''}`, 'rt-role'));
       if (!p.i) nm.append(h('small', fmtLL(p)));
       row.append(nm);
       row.addEventListener('click', () => M.select(isSel ? null : i, { reveal: true }));
@@ -682,12 +668,36 @@
     $('rt_empty').hidden = r.length > 0;
     const s = ol.querySelector('.rt-pt.sel'); if (s && s.scrollIntoView) s.scrollIntoView({ block: 'nearest' });
   }
+  // Salida: pista y altitud hasta la que se asciende antes de virar al primer waypoint (el despegue no es sobre la pista: el rumbo parte desde el viraje)
+  function renderDep(box, r) {
+    const ad = r[0].i && M.A() ? M.A().get(r[0].i) : null;
+    const rws = ad && Array.isArray(ad.rw) ? [...new Set(ad.rw.flatMap(x => [x.a, x.b]).filter(Boolean))] : [];
+    if (!rws.length) return;
+    const dep = r[0].dep || {}, row = h('div', null, 'rt-end rt-dep');
+    const sl = document.createElement('select'); sl.dataset.nosave = '1'; sl.setAttribute('aria-label', 'Pista de salida');
+    sl.append(new Option('Pista', ''), ...rws.map(x => new Option('Pista ' + x, x))); sl.value = dep.rwy || '';
+    const al = document.createElement('input'); al.type = 'text'; al.inputMode = 'numeric'; al.dataset.nosave = '1'; al.autocomplete = 'off';
+    al.placeholder = 'Virar a'; al.setAttribute('aria-label', 'Altitud de viraje en pies'); al.value = dep.alt ? String(dep.alt) : '';
+    const save = () => M.ops.setDep({ rwy: sl.value, alt: al.value.replace(/[.\s]/g, '') });
+    sl.addEventListener('change', save); al.addEventListener('change', save);
+    al.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); al.blur(); } });
+    const f = h('div', null, 'rt-depf'); f.append(sl, al, h('em', 'ft'));
+    row.append(h('span', 'Salida'), f); box.append(row);
+    if (!P.depReady(dep)) return;
+    const lg = M.legs()[0];
+    let msg = '', cls = 'rt-depn';
+    if (ad.el != null && dep.alt <= ad.el) { msg = `La altitud de viraje debe superar la del aeródromo (${nf(ad.el)} ft).`; cls += ' warn'; }
+    else if (lg && lg.co) msg = `Sube ${nf(lg.dc, 1)} NM por ${pad3(P.rwyMag(dep.rwy))}°M hasta ${nf(dep.alt)} ft y vira al punto 2: ${pad3(magOf(lg.tc))}°M.`;
+    else { msg = 'No hay dato de ascenso del POH para calcular el viraje.'; cls += ' warn'; }
+    box.append(h('small', msg, cls));
+  }
   // Origen, destino y alternos a la vista; desde aquí se cambian
   function renderEnds() {
     const box = $('rt_ends'), r = M.route(); box.replaceChildren(); box.hidden = r.length < 1;
     if (!r.length) return;
     const alts = altCodes(), line = (lab, txt, cls) => { const d = h('div', null, 'rt-end'); d.append(h('span', lab), h('b', txt, cls)); return d; };
     box.append(line('Origen', ptText(r[0])));
+    if (r.length > 1) renderDep(box, r);
     if (r.length > 1) box.append(line('Destino', ptText(r[r.length - 1])));
     box.append(line('Alterno', alts.length ? alts.map(c => ptText({ i: c })).join(' · ') : 'sin alterno (opcional)', alts.length ? '' : 'none'));
     box.append(btn(r.length > 1 ? 'Cambiar origen, destino o alterno' : 'Elegir el destino', 'rt-act', () => openStart(), 'edit'));
@@ -696,7 +706,7 @@
   function renderTodo() {
     const box = $('rt_todo'), r = M.route(); box.replaceChildren(); box.hidden = r.length !== 2;
     if (box.hidden) return;
-    box.append(h('b', 'Siguiente: waypoints (opcional)'), h('span', 'Agrega los puntos por donde vas a volar: busca un lugar, toca el mapa o escribe coordenadas.'), btn('Añadir waypoint', 'rt-act acc', openCoords, 'plus'));
+    box.append(h('b', 'Waypoints (opcional)'), btn('Añadir waypoint', 'rt-act acc', openCoords, 'plus'));
   }
   // Rutas visuales publicadas: solo una recomendación, y solo si el vuelo sale o llega a una zona donde existen
   const used = pts => { const r = M.route(); const nm = pts.filter(q => !q.arp && q.name); return nm.length > 0 && nm.every(q => r.some(p => (p.w || '') === q.name)); };
@@ -715,7 +725,7 @@
     const what = tps.has('S') && tps.has('L') ? 'salidas y llegadas visuales' : tps.has('S') ? 'salidas visuales' : 'llegadas visuales';
     box.append(h('b', `Recomendación: ${what} publicadas`));
     const parts = [tps.has('S') && o ? `sale de ${o}` : '', tps.has('L') && d ? `llega a ${d}` : ''].filter(Boolean);
-    box.append(h('p', `Tu vuelo ${parts.join(' y ')} y el AIP publica rutas visuales para esa zona (ENR 7). Si las vas a usar, cárgalas aquí; si no, ignora este aviso. Prevalecen el AIP vigente y las instrucciones de ATC.`, 'kv'));
+    box.append(h('p', `Tu vuelo ${parts.join(' y ')}: el AIP publica rutas visuales para la zona (ENR 7).`, 'kv'));
     items.slice(0, 3).forEach(it => {
       const inf = it.pts.length > 1 ? M.legsInfo(it.pts) : null;
       const act = [btn(it.pts.length > 1 ? 'Ver en el mapa' : 'Ver texto', null, () => { (it.kind === 'rv' ? openRv : openProc)(it.x); if (isMobile()) setPanel('peek'); }, 'eye'), btn('Usar', 'acc', () => { it.use.run(); M.fit(); }, 'plus')];
@@ -743,12 +753,12 @@
     b.addEventListener('click', () => { if (APP) APP.go('info', 'air'); });
     m.append(b); box.append(m);
     const hid = M.hiddenAir();
-    if (hid.length) box.append(h('p', `Capas ocultas en el dibujo: ${hid.join('; ')}. El análisis de tu ruta las incluye igual.`, 'hint'));
+    if (hid.length) box.append(h('p', `Capas ocultas: ${hid.join('; ')}. El análisis las incluye igual.`, 'hint'));
   }
   function renderSave() {
     const s = M.saveState(), el = $('rt_save'), n = M.route().length;
     if (s.ok === false) { el.className = 'rt-save bad'; el.textContent = s.err; }
-    else if (s.ok) { el.className = 'rt-save ok'; el.textContent = `Guardado en este dispositivo · ${hhmm(s.at)}. Se guarda solo aquí: no se sincroniza con otros dispositivos.`; }
+    else if (s.ok) { el.className = 'rt-save ok'; el.textContent = `Guardado en este dispositivo · ${hhmm(s.at)}`; }
     else { el.className = 'rt-save'; el.textContent = n ? 'Borrador recuperado de este dispositivo.' : ''; }
   }
 
@@ -763,11 +773,11 @@
     box.append(h('h3', 'Ruta actual'));
     const cur = h('div', null, 'rt-item cur');
     cur.append(h('b', m.id ? `«${m.nm}»` : 'Borrador'));
-    cur.append(h('small', !r.length ? 'Aún no hay puntos.' : `${plural(r.length, 'punto', 'puntos')} · ${nf(routeNm(r))} NM · ${m.id ? (dirty ? 'tiene cambios que no están en la ruta guardada' : 'igual a la ruta guardada') : 'el borrador se guarda solo en este dispositivo, sin nombre'}`));
+    cur.append(h('small', !r.length ? 'Aún no hay puntos.' : `${plural(r.length, 'punto', 'puntos')} · ${nf(routeNm(r))} NM · ${m.id ? (dirty ? 'con cambios sin guardar' : 'guardada') : 'borrador sin nombre'}`));
     const bs = h('div', null, 'rt-btns2'); bs.append(btn(m.id && dirty ? 'Guardar cambios…' : 'Guardar con nombre…', 'acc', openSave, 'save')); bs.lastChild.disabled = !r.length;
     cur.append(bs); box.append(cur);
     box.append(h('h3', `Rutas guardadas (${saved.length})`));
-    if (!saved.length) box.append(h('p', 'Todavía no guardaste ninguna ruta. Guarda la ruta actual con un nombre para abrirla cuando quieras.', 'hint'));
+    if (!saved.length) box.append(h('p', 'Sin rutas guardadas.', 'hint'));
     saved.forEach(rt => {
       const it = h('div', null, 'rt-item' + (rt.id === m.id ? ' cur' : ''));
       const first = rt.pts[0], last = rt.pts[rt.pts.length - 1];
@@ -780,7 +790,6 @@
       box.append(it);
     });
     box.append(h('h3', 'Respaldo'));
-    box.append(h('p', 'Las rutas y los waypoints se guardan solo en este navegador y este dispositivo; no se sincronizan con otros. Para llevarlos a otro dispositivo o tener una copia de seguridad, exporta un respaldo y luego impórtalo allí.', 'hint'));
     const bk = h('div', null, 'rt-btns2 c3');
     bk.append(btn('Exportar', null, () => {
       const text = M.backup.json(), name = `c172-smart-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
@@ -799,7 +808,7 @@
       const s = res.resumen;
       body.append(h('p', `El respaldo contiene ${plural(s.rutas, 'ruta guardada', 'rutas guardadas')} y ${plural(s.waypoints, 'waypoint', 'waypoints')}${s.ruta ? ` y un borrador de ${plural(s.ruta, 'punto', 'puntos')}` : ''}.`, 'kv'));
       if (s.omitidos) body.append(h('p', `${plural(s.omitidos, 'elemento no válido se omitirá', 'elementos no válidos se omitirán')}.`, 'note warn'));
-      body.append(h('p', 'Se suma a lo que ya tienes: no se borra ni se reemplaza nada. Si un nombre ya existe, el importado lleva «(importada)» al final.', 'kv'));
+      body.append(h('p', 'Se suma a lo que ya tienes: no se borra nada.', 'kv'));
       if (s.ruta) { const l = h('label', null, 'chk'); useDraft = document.createElement('input'); useDraft.type = 'checkbox'; useDraft.dataset.nosave = '1'; l.append(useDraft, h('span', 'Usar el borrador del respaldo como ruta actual (se puede deshacer)')); body.append(l); }
     }, foot => {
       foot.append(btn('Cancelar', 'sec', () => closeSheet()));
@@ -816,10 +825,9 @@
   function renderWpts() {
     const box = $('rt_tab_wpts'); box.replaceChildren();
     const lib = M.lib();
-    box.append(h('p', 'Tus puntos con nombre. Se dibujan en el mapa (capa «Mis waypoints») y se pueden agregar a cualquier ruta. Se guardan solo en este dispositivo.', 'hint'));
     const nb = btn('Nuevo waypoint', 'rt-act acc', () => openWptForm(null), 'plus'); nb.style.width = '100%'; box.append(nb);
     box.append(h('h3', `Mis waypoints (${lib.length})`));
-    if (!lib.length) box.append(h('p', 'Aún no tienes waypoints. Toca el mapa, escribe un nombre y marca «Guardar en Mis waypoints», o crea uno con el botón de arriba.', 'hint'));
+    if (!lib.length) box.append(h('p', 'Sin waypoints guardados.', 'hint'));
     lib.forEach(w => {
       const it = h('div', null, 'rt-item');
       it.append(h('b', w.nm), h('small', fmtLL(w)));
@@ -841,18 +849,19 @@
   }
   function renderVis() {
     const box = $('rt_tab_vis'); box.replaceChildren();
-    const PROC = M.data.proc(), rv = M.data.rv(), r = M.route(), all = M.vrcAll();
+    const PROC = M.data.proc(), rv = M.data.rv(), r = M.route();
     const procs = M.procFor();
     const o = r.length ? r[0].i : '', d = r.length > 1 ? r[r.length - 1].i : '';
     const traced = rv.rutas.filter(x => x.trz && x.ads), text = rv.rutas.filter(x => !x.trz && x.tp !== 'N');
-    box.append(h('p', all ? 'En el mapa se dibujan todas las rutas visuales.' : 'En el mapa se dibujan solo las rutas de tu origen y tu destino. Cada una es una línea fina con sus puntos de referencia.', 'hint'));
-    box.append(btn(all ? 'Mostrar solo las de mi ruta' : 'Mostrar todas en el mapa', 'rt-act', () => { M.setVrcAll(!all); if (!all && !M.groupOn('vrc')) M.setGroup('vrc', true); }, 'eye'));
-    const vis = new Set(M.rvVisible().map(x => x.id));            // las que sirven al rumbo de tu ruta van primero y se marcan
+    const lay = h('label', null, 'rt-lrow'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.nosave = '1'; cb.checked = M.groupOn('vrc');
+    cb.addEventListener('change', () => M.setGroup('vrc', cb.checked));
+    lay.append(cb, h('span', null, 'rt-sw'), h('span', 'Mostrar rutas visuales en el mapa', 't')); box.append(lay);
+    const vis = new Set(M.rvVisible(true).map(x => x.id));        // las que sirven al origen y al destino van primero
     const row = x => {
       const pts = M.rvPts(x), inf = pts.length > 1 ? M.legsInfo(pts) : null, use = M.rvUse(x);
       const act = [btn('Ver en el mapa', null, () => { openRv(x); if (isMobile()) setPanel('peek'); }, 'eye'), btn('Usar', 'acc', () => { use.run(); M.fit(); }, 'plus')];
       act[1].disabled = !use.ok; if (!use.ok) act[1].title = use.why;
-      const it = vItem(x.tp === 'L' ? '#e0222d' : x.tp === 'S' ? '#0a9a3a' : '#1f2937', M.rvTitle(x), `${vis.has(x.id) ? 'En el mapa · ' : ''}${inf ? nf(inf.total, 1) + ' NM · ' : ''}${pts.map(q => q.name).join(' → ')}`, act);
+      const it = vItem(x.tp === 'L' ? '#e0222d' : x.tp === 'S' ? '#0a9a3a' : '#1f2937', M.rvTitle(x), `${inf ? nf(inf.total, 1) + ' NM · ' : ''}${pts.map(q => q.name).join(' → ')}`, act);
       if (!use.ok) it.append(h('small', use.why, 'kv'));
       return it;
     };
@@ -880,9 +889,8 @@
     if (PROC) {
       box.append(h('h3', 'Peldehue (SCPD) y La Victoria de Chacabuco (SCVH)'));
       if (!procs.length) {
-        box.append(h('p', 'Aquí aparecen las salidas de tu origen y las llegadas a tu destino cuando uno de los dos es SCPD o SCVH. Mientras tanto puedes verlos en el mapa.', 'hint'));
         box.append(btn('Mostrar sus procedimientos en el mapa', 'rt-act', () => {
-          M.setVrcAll(true); ['proc', 'zi'].forEach(g => M.setGroup(g, true));
+          ['vrc', 'proc', 'zi'].forEach(g => M.setGroup(g, true));
           const m = M.map(); if (m) { m.fitBounds(L.latLngBounds([[PROC.ads.SCPD.arp[0], PROC.ads.SCPD.arp[1]], [PROC.ads.SCVH.arp[0], PROC.ads.SCVH.arp[1]], ...Object.values(PROC.fijos).map(f => [f.lat, f.lon])]), { paddingTopLeft: [24, 120], paddingBottomRight: [24, 24] }); }
           if (isMobile()) setPanel('peek');
         }, 'eye'));
@@ -900,14 +908,13 @@
           });
         });
       }
-      box.append(h('p', 'Los puntos de notificación se calculan desde el rumbo y la distancia que publica el AIP (ENR 7.17 a 7.24); son referenciales.', 'hint'));
     }
-    if (traced.length) box.append(h('p', 'Las posiciones de las rutas de Santiago salen de los símbolos de las cartas VRC (ENR 7.9 y 7.10): son referenciales y pueden diferir cerca de 1 km del lugar real. Los lugares sin símbolo (ríos, puentes, avenidas) no se dibujan: se avisan en cada ruta.', 'hint'));
+    if (traced.length || PROC) box.append(h('p', 'Posiciones referenciales (ENR 7): pueden diferir cerca de 1 km. Prevalece el AIP vigente.', 'hint'));
     if (text.length) {
-      box.append(h('p', `${plural(text.length, 'ruta más está descrita', 'rutas más están descritas')} solo con referencias de terreno sin posición: no se pueden dibujar. Léelas en el texto del AIP.`, 'hint'));
+      box.append(h('p', `${plural(text.length, 'ruta', 'rutas')} solo en texto, sin posición.`, 'hint'));
       box.append(btn('Abrir el texto del AIP', 'rt-act', () => { if (window.APP) window.APP.go('rt_rv'); }, 'eye'));
     }
-    if (!PROC && !traced.length && !text.length) box.append(h('p', 'Agrega un aeródromo de origen o destino para ver sus rutas visuales.', 'hint'));
+    if (!PROC && !traced.length && !text.length) box.append(h('p', 'Sin rutas visuales disponibles.', 'hint'));
   }
   function renderPane(name) { if (name === 'pts') { renderEnds(); renderPoints(); renderTodo(); renderReco(); renderSummary(); renderSave(); } else if (name === 'routes') renderRoutes(); else if (name === 'wpts') renderWpts(); else renderVis(); }
   const renderAll = () => { updateVisTab(); renderHead(); renderPane(pane); if (pane !== 'pts') { renderSummary(); renderSave(); } };
@@ -949,7 +956,7 @@
         list.append(b);
       });
     });
-    if (!any) list.append(h('p', 'Sin coincidencias. Prueba con el código (SCTB), parte del nombre o coordenadas.', 'hint'));
+    if (!any) list.append(h('p', 'Sin coincidencias.', 'hint'));
     list.hidden = false; topBox.classList.add('listing'); plan.classList.add('searching'); q.setAttribute('aria-expanded', 'true');
   }
   let closing = 0;   // el cierre diferido del blur no debe cerrar una lista que se reabrió al volver a escribir

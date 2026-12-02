@@ -217,7 +217,7 @@
     const sel = el(p + '_rwy'), saved = el(cfg.saved).value;
     if (restore && saved && [...sel.options].some(o => o.value === saved)) sel.value = saved; else sel.selectedIndex = 0;
     renderEssential(p, a);
-    if (restore) el(p + '_apply').textContent = 'Los datos de pista son los de la última vez; cámbialos a mano o elige otra pista para traerlos de nuevo del AIP.';
+    if (restore) el(p + '_apply').textContent = '';
     else applyPanel(p);
   }
 
@@ -274,8 +274,8 @@
     if (a.uso === 'PVT') w.push(['Aeródromo privado: pide autorización al administrador antes de operar.', 'warn']);
     if (a.uso === 'MIL') w.push(['Aeródromo militar: requiere autorización de la unidad.', 'warn']);
     if (!a.fq) w.push(['Sin torre, AFIS ni frecuencia publicados en ENR 4.1: revisa la frecuencia de la zona antes de operar.', 'warn']);
-    if (!a.q) w.push(['Datos incompletos o dudosos en la extracción automática: verifica en el AIP.', 'warn']);
-    w.push(['El largo es el físico de la pista. Si el AIP publica TORA/LDA menores, usa esos.', 'warn']);
+    if (!a.q) w.push(['Datos incompletos o dudosos: verifica en el AIP.', 'warn']);
+    w.push(['Largo físico: si el AIP publica TORA/LDA menores, usa esos.', 'warn']);
     warnBox(el(p + '_warn'), w);
   }
 
@@ -342,7 +342,7 @@
     const [idx, end] = (sel.value || '0:a').split(':');
     const r = a.rw[+idx] || {};
     const des = r[end] || '';
-    const done = [], missing = [];
+    const done = [], missing = [], warn = [];
     // Lo que el aeródromo no trae se deja en blanco: nunca debe quedar el valor de la pista o aeródromo anterior.
     [cfg.elev, cfg.rwy, cfg.len].forEach(id => { el(id).value = ''; });
     if (a.el != null) { el(cfg.elev).value = Math.round(a.el); done.push(`elevación ${nf(a.el)} ft`); } else missing.push('elevación');
@@ -353,13 +353,12 @@
     const surfIdx = hasPaved(surface) ? 0 : (surface ? 2 : -1);
     if (surfIdx >= 0) {
       el(cfg.surf).selectedIndex = surfIdx;
-      done.push(surfIdx === 0 ? 'superficie pavimentada' : 'superficie sin pavimentar o mixta (se usa la corrección de pasto seco como aproximación; revisa la superficie)');
+      if (surfIdx !== 0) warn.push('Superficie sin pavimentar o mixta: se usa la corrección de pasto seco, revísala.');
     } else {
       el(cfg.surf).selectedIndex = 0;
-      missing.push('superficie (revisa la corrección elegida)');
+      missing.push('superficie');
     }
-    el(p + '_apply').textContent = (done.length ? 'Cargado desde el AIP: ' + done.join(', ') + '.' : 'No había datos para cargar.')
-      + (missing.length ? ' Sin dato: ' + missing.join(', ') + '. Complétalo a mano.' : '');
+    el(p + '_apply').textContent = [...warn, missing.length ? 'Sin dato en el AIP: ' + missing.join(', ') + '. Complétalo.' : ''].filter(Boolean).join(' ');
     el(cfg.saved).value = sel.value;
   }
 
@@ -375,7 +374,7 @@
       DB = data.ad; META = data;
       status.textContent = `${DB.length} aeródromos · AIP Chile Vol. I (vigencia ${data.vigencia}). Datos extraídos automáticamente: verifica con el AIP vigente.`;
     } catch (e) {
-      status.textContent = 'No se pudo cargar la base de aeródromos. Abre la app desde su dirección web o usa la versión de archivo único.';
+      status.textContent = 'No se pudo cargar la base de aeródromos.';
       el('alt_q').disabled = true; el('alt2_q').disabled = true; el('info_q').disabled = true;
       return;
     }

@@ -27,9 +27,19 @@
   }
 
   // ---------- tramos ----------
+  // Un despegue no es sobre la pista: si el origen trae su ascenso inicial calculado (dep.hdg = rumbo verdadero de la pista, dep.dc = NM hasta la
+  // altitud de viraje), el primer tramo sale por la pista, y desde ese punto (co) va directo al primer waypoint: su rumbo es el de ese segundo trozo
+  // y su distancia suma los dos.
   function legsOf(pts) {
-    const out = [];
-    for (let i = 1; i < pts.length; i++) { const r = inv(pts[i - 1], pts[i]); out.push({ i, nm: r.nm, tc: r.brg }); }
+    const out = [], d = pts.length > 1 && pts[0].dep;
+    for (let i = 1; i < pts.length; i++) {
+      if (i === 1 && d && d.dc > 0 && d.hdg != null) {
+        const co = dir(pts[0], d.hdg, d.dc), r = inv(co, pts[1]);
+        out.push({ i, nm: d.dc + r.nm, tc: r.brg, co, dc: d.dc, rwyTc: d.hdg, direct: inv(pts[0], pts[1]) });
+        continue;
+      }
+      const r = inv(pts[i - 1], pts[i]); out.push({ i, nm: r.nm, tc: r.brg });
+    }
     return out;
   }
 

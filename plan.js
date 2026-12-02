@@ -25,12 +25,28 @@
   // ---------- puntos de la ruta ----------
   // {lat, lon} y, según el tipo: i + n (aeródromo del AIP), w (punto publicado en el AIP; c = posición calculada),
   // nm (nombre del punto propio), id (waypoint de la biblioteca del que viene).
+  // ---------- salida: pista y altitud de viraje ----------
+  // El origen puede llevar dep = { rwy: '19', alt: 3000 }: sale por el rumbo de la pista hasta alcanzar alt (ft) y desde ahí va directo al primer punto.
+  const RWY_RE = /^(0[1-9]|[12]\d|3[0-6])[LRC]?$/;
+  const ALT_MAX = 20000;
+  function depClean(d) {
+    if (!d || typeof d !== 'object') return null;
+    const rwy = String(d.rwy == null ? '' : d.rwy).toUpperCase().trim();
+    const alt = num(typeof d.alt === 'string' ? d.alt.trim().replace(/^(\d{1,2})\.(\d{3})$/, '$1$2') : d.alt);     // «2.600» es dos mil seiscientos (punto de miles)
+    const out = {};
+    if (RWY_RE.test(rwy)) out.rwy = rwy;
+    if (Number.isFinite(alt) && alt > 0 && alt <= ALT_MAX) out.alt = Math.round(alt);
+    return out.rwy || out.alt ? out : null;
+  }
+  const depReady = d => !!(d && d.rwy && d.alt > 0);
+  // Rumbo magnético de la pista: su número por diez (pista 19 → 190°; 36 → 360°)
+  const rwyMag = rwy => RWY_RE.test(String(rwy)) ? (parseInt(String(rwy), 10) * 10) % 360 || 360 : null;
   function point(p) {
     if (!p || typeof p !== 'object') return null;
     const lat = num(p.lat), lon = num(p.lon);
     if (!okLat(lat) || !okLon(lon)) return null;
     const out = { lat, lon };
-    if (p.i && /^[A-Za-z0-9]{2,6}$/.test(String(p.i))) { out.i = String(p.i).toUpperCase(); out.n = clean(p.n, AD_NAME_MAX); }
+    if (p.i && /^[A-Za-z0-9]{2,6}$/.test(String(p.i))) { out.i = String(p.i).toUpperCase(); out.n = clean(p.n, AD_NAME_MAX); const dp = depClean(p.dep); if (dp) out.dep = dp; }
     else if (p.w && clean(p.w, AD_NAME_MAX)) { out.w = clean(p.w, AD_NAME_MAX); if (p.c) out.c = true; }
     else if (p.nm && clean(p.nm)) out.nm = clean(p.nm);
     if (idOk(p.id) && !out.i && !out.w) out.id = p.id;
@@ -73,7 +89,7 @@
     if (from < 0 || from >= route.length || to < 0 || to >= route.length || from === to) return route;
     const r = route.slice(); const [p] = r.splice(from, 1); r.splice(to, 0, p); return r;
   };
-  const reverse = route => route.slice().reverse();
+  const reverse = route => route.slice().reverse().map(p => { if (!p.dep) return p; const { dep, ...q } = p; return q; });   // la salida es del origen: al invertir se pierde
   const renameAt = (route, i, name) => {
     const p = route[i], nm = clean(name);
     if (!p || official(p) || !nm) return route;
@@ -277,11 +293,30 @@
   function setEnds(route, orig, dest) {
     const o = orig ? point(orig) : null, d = dest ? point(dest) : null;
     if ((orig && !o) || (dest && !d)) return route;
+    if (o && route[0] && route[0].dep && o.i && o.i === route[0].i && !o.dep) o.dep = route[0].dep;     // mismo origen: conserva su salida
     const n = route.length;
     let r;
     if (n < 2) r = [o || route[0], d].filter(Boolean);
     else r = [o || route[0], ...route.slice(1, -1), d || route[n - 1]];
     return sameRoute(r, route) ? route : r;
+  }
+  // Pone (o quita, con null) la salida del origen. Solo un aeródromo puede tenerla. Si nada cambia devuelve la misma ruta.
+  function setDepAt(route, dep) {
+    const p = route[0], d = depClean(dep);
+    if (!p || !p.i) return route;
+    if (JSON.stringify(d) === JSON.stringify(p.dep || null)) return route;
+    const q = { ...p }; if (d) q.dep = d; else delete q.dep;
+    return [q, ...route.slice(1)];
+  }
+  // Ruta con el ascenso inicial calculado en el origen: dep.hdg = rumbo verdadero de la pista, dep.dc = NM recorridas hasta la altitud de viraje.
+  // climbNm(origen, dep) → NM (o null si no se puede calcular); vari = declinación en ° (E positivo). Sin salida completa devuelve la misma ruta.
+  function withClimbOut(route, climbNm, vari) {
+    const p = route[0];
+    if (route.length < 2 || !p || !depReady(p.dep) || typeof climbNm !== 'function') return route;
+    const dc = climbNm(p, p.dep), mag = rwyMag(p.dep.rwy);
+    if (!(dc > 0.05) || mag == null) return route;
+    const hdg = (((mag + (vari || 0)) % 360) + 360) % 360;
+    return [{ ...p, dep: { ...p.dep, dc, hdg } }, ...route.slice(1)];
   }
   // Alterno más exigente: el que queda más lejos del destino (para ese se calcula el combustible). list = [{lat, lon, …}]
   function farthest(dest, list) {
@@ -337,6 +372,7 @@
     KEYS, NAME_MAX, ROUTE_PTS_MAX, FORMATS, clean, uid, distNm,
     point, normalize, kind, official, label, role, roleText, slots, placeText,
     insertAt, removeAt, moveTo, reverse, renameAt, setCoordsAt, personalCopyAt, sameRoute,
+    depClean, depReady, rwyMag, setDepAt, withClimbOut, RWY_RE,
     setEnds, farthest, cleanRecent, pushRecent, unsavedIdx, RECENT_MAX, RECENT_KEY: 'c172smart.recientes',
     parseCoords, fmtCoords, createHistory, createStore,
     routeItem, savedList, uniqueName, saveRoute, deleteRoute, renameRoute, duplicateRoute,

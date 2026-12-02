@@ -87,6 +87,7 @@ label>input,label>select,label>textarea,label>.row{margin-top:4px}
 .kpi.ok b{color:var(--ok)}.kpi.warn b{color:var(--warn)}.kpi.bad b{color:var(--bad)}
 .hint{color:var(--mut);font-size:13px;line-height:1.45;margin:10px 2px}
 .hint.nomargin{margin:0}
+.hint:empty{display:none}
 .msg{padding:10px 12px;border-radius:12px;margin:8px 0;font-size:13.5px;border-left:4px solid}
 .msg.bad{background:#f6dcd7;color:#6e1f18;border-color:var(--bad)}.msg.ok{background:#dcebe1;color:#244632;border-color:var(--ok)}.msg.warn{background:#f4e7c6;color:#5e4309;border-color:var(--warn)}
 .primary{margin-top:14px;width:100%;background:var(--acc);border:0;color:#fff;font-weight:800;padding:14px;border-radius:12px;cursor:pointer;font-size:16px}
@@ -768,3 +769,17 @@ body.rt-kb .rt-plan{top:var(--rt-off,0px);bottom:auto;height:var(--rt-vh,100%)}
 .rt-sbody .rt-srowx{flex:none;width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--edge);border-radius:12px;color:var(--ink2);cursor:pointer;padding:0}
 .rt-sbody .rt-srowx span{display:none}
 .rt-sbody .rt-pick.adlist{max-height:none;overflow:visible;box-shadow:none;margin-top:10px}
+
+/* ---- salida: pista y altitud de viraje; punto donde termina el ascenso inicial ---- */
+.rt-end.rt-dep{align-items:center;min-height:48px}
+.rt-depf{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.rt-depf select,.rt-depf input{min-height:44px;border:1px solid var(--edge);border-radius:10px;background:#fff;color:var(--ink);font:600 15px/1.2 var(--sans, inherit);padding:0 10px;min-width:0}
+.rt-depf select{flex:1 1 96px;max-width:130px}
+.rt-depf input{flex:1 1 86px;max-width:112px;font-family:var(--mono, monospace)}
+.rt-depf em{font-style:normal;font-size:13px;font-weight:700;color:var(--mut)}
+.rt-depn{display:block;margin:0 0 4px;padding-left:calc(4.6em + 10px);font-size:12.5px;line-height:1.35;color:var(--ink2)}
+.rt-depn.warn{color:#8a4b00}
+.rt-cow{background:none;border:0}
+.rt-co{position:relative;width:0;height:0}
+.rt-co i{position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:#fff;border:2.5px solid #c84b12;box-shadow:0 0 0 1.5px #fff}
+.rt-co span{position:absolute;left:9px;top:-8px;font:800 10.5px var(--mono);color:#8a3a0c;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;pointer-events:none}

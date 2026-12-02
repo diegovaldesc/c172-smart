@@ -114,7 +114,6 @@
           <ol id="rt_pts" class="rt-pts"></ol>
           <div id="rt_empty" class="rt-empty">
             <b>¿Qué ruta vas a volar?</b>
-            <span>Empieza por el origen y el destino. Si quieres, también un aeródromo alterno. Después agregas los waypoints.</span>
             <button type="button" id="rt_startbtn" class="primary">Elegir origen y destino</button>
           </div>
           <div id="rt_todo" class="rt-todo" hidden></div>
@@ -141,7 +140,7 @@
 
 <!-- ============ 2 · CONDICIONES ============ -->
 <section id="cond" class="tab">
-  <div class="pagehead"><h1><i class="stepno">2</i>Condiciones</h1><p>Hora de salida, altitud y viento de la ruta, y el tiempo en la salida y en la llegada.</p></div>
+  <div class="pagehead"><h1><i class="stepno">2</i>Condiciones</h1></div>
   <div id="viento" class="blk">
     <div id="vi_none" class="msg warn" hidden>Primero crea la ruta (paso 1): el viento se calcula tramo por tramo.</div>
     <div class="card">
@@ -149,18 +148,13 @@
       <div class="form">
         <label class="span2">Salida (hora local)<input id="vi_etd" type="datetime-local"></label>
         <label class="span2">Altitud de crucero (ft, altitud presión)<input id="r_alt" type="number" step="500" value="6000"></label>
+        <label class="span2">Declinación magnética (° E +, W −)<input id="ru_var" type="number" step="0.1" value="0.9"></label>
       </div>
       <div class="form gap" id="r_poh_f">
         <label>RPM<input id="r_rpm" type="number" step="50" value="2400"></label>
         <label>Temperatura vs. ISA (°C)<input id="r_isa" type="number" step="1" value="0"></label>
       </div>
       <p class="hint" id="r_poh_info"></p>
-      <p class="hint" id="rt_cruise"></p>
-      <details class="why">
-        <summary>Declinación magnética (para los rumbos de la bitácora)</summary>
-        <label class="gap">Declinación (° E +, W −)<input id="ru_var" type="number" step="0.1" value="0.9"></label>
-        <p class="hint">0,9° E es la que publica el AIP en las cartas de Santiago (2023). Cámbiala si vuelas en otra zona: el rumbo magnético de la bitácora depende de ella.</p>
-      </details>
     </div>
     <div class="card">
       <h2>Viento en cada tramo</h2>
@@ -169,13 +163,11 @@
       <div id="vi_msg"></div>
       <div class="phwrap"><table id="vi_tbl" class="grid phases vi-tbl"></table></div>
       <div class="rt-btns"><button type="button" id="vi_same" class="secondary">Usar el viento del primer tramo en todos</button></div>
-      <p class="hint" id="vi_legend"></p>
     </div>
-    <p class="hint src">Viento en vivo: pronóstico de modelo numérico de <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (licencia CC BY 4.0), interpolado a tu altitud. Es <b>referencial</b>: no reemplaza el METAR/TAF, el viento en altura ni los avisos de la DMC.</p>
+    <p class="hint src">Viento: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). Referencial: no reemplaza el METAR/TAF.</p>
   </div>
   <div id="pista" class="blk">
     <h2 class="blkh">Salida y llegada</h2>
-    <p class="blkp">Viento, temperatura y QNH de cada aeródromo: aquí escribes los del METAR o usas el pronóstico.</p>
       <input type="hidden" id="fl_from" value=""><input type="hidden" id="fl_to" value="">
       <div class="seg" id="pista_seg" role="tablist">
         <button type="button" class="on" data-sub="pista_dep" role="tab">Salida <small id="seg_dep"></small></button>
@@ -191,7 +183,7 @@
             <div id="dep_warn"></div>
             <div class="form gap"><label>Pista a usar<select id="dep_rwy" data-nosave></select></label></div>
             <input type="hidden" id="dep_rwy_sel" value="">
-            <p class="hint" id="dep_apply"></p>
+            <p class="hint warn" id="dep_apply"></p>
             <button type="button" class="linkbtn" data-go="info" data-open="ad" data-ad="dep">Ver todos los datos de este aeródromo</button>
           </div>
           <h3 class="sub sep">Condiciones en la salida</h3>
@@ -228,7 +220,7 @@
             <div id="arr_warn"></div>
             <div class="form gap"><label>Pista a usar<select id="arr_rwy" data-nosave></select></label></div>
             <input type="hidden" id="arr_rwy_sel" value="">
-            <p class="hint" id="arr_apply"></p>
+            <p class="hint warn" id="arr_apply"></p>
             <button type="button" class="linkbtn" data-go="info" data-open="ad" data-ad="arr">Ver todos los datos de este aeródromo</button>
           </div>
           <h3 class="sub sep">Condiciones en la llegada</h3>
@@ -261,17 +253,15 @@
 
 <!-- ============ 3 · AVIÓN Y CARGA ============ -->
 <section id="avion" class="tab">
-  <div class="pagehead"><h1><i class="stepno">3</i>Avión y carga</h1><p>¿Alcanza el combustible? ¿Estás dentro de peso y centro de gravedad? ¿Cabes en la pista?</p></div>
+  <div class="pagehead"><h1><i class="stepno">3</i>Avión y carga</h1></div>
   <details id="plane" class="plane-d">
     <summary class="plane-sum"><svg class="ic" aria-hidden="true"><use href="#i-plane"/></svg><b>Tu avión</b><span id="plane_sum"></span></summary>
     <div class="plane-body">
-      <p class="hint nomargin">Se llena una vez y la app lo recuerda.</p>
       <div class="card">
         <label>Modelo
           <select id="fl_model"></select></label>
         <label id="tank_row" class="tankrow">Tanques de combustible<select id="m_tank"></select></label>
         <p class="hint" id="model_specs"></p>
-        <p class="hint">Cada modelo usa las tablas, límites y envolvente de su propio POH. Al cambiar de modelo se precargan los ejemplos del POH (peso vacío, brazo, pesos y combustible típicos).</p>
         <h3 class="sub">Peso vacío de tu matrícula</h3>
         <div class="form">
           <label>Peso vacío (<span class="uw">lb</span>)<input id="w_empty" type="number" value="1642"></label>
@@ -293,10 +283,6 @@
               <option value="15">+15 %</option>
               <option value="20">+20 %</option>
             </select></label>
-          <details class="why">
-            <summary>¿Por qué un consumo extra?</summary>
-            <p>Las tablas del POH se midieron con un avión nuevo, motor perfecto y mezcla bien pobre. Uno con horas, hélice y mezcla de uso real consume algo más. Este margen se suma al combustible de ascenso, crucero y reserva. Es una práctica de seguridad, <b>no un valor del POH</b>: si ya conoces el consumo real de tu avión, usa «Mis valores».</p>
-          </details>
         </div>
         <div class="form gap" id="r_man_f" hidden>
           <label>Velocidad verdadera de crucero (kt)<input id="r_tas" type="number" value="105"></label>
@@ -321,7 +307,6 @@
           </select></label>
         <label>Rodaje + despegue (<span class="uf">gal</span>)<input id="r_taxi" type="number" step="0.1" value="1.4"></label>
       </div>
-      <p class="hint" id="taxi_poh"></p>
       <div class="picker alt">
         <label for="alt_q">Aeródromo alterno (opcional)</label>
         <div class="pk-in">
@@ -341,14 +326,12 @@
         <input type="hidden" id="alt2_icao" value="">
         <div class="adlist" id="alt2_list" role="listbox" aria-label="Resultados del segundo alterno"></div>
         <p class="pk-info" id="alt2_info"></p>
-        <p class="hint">Con dos alternos, el combustible cubre el más lejano.</p>
       </div>
       <button id="fuel_apply" class="primary" type="button">Cargar el combustible necesario</button>
       <h3 class="sub" id="fuel_sub" hidden>Desglose del combustible</h3>
       <div class="phwrap"><table id="fuel_phases" class="grid phases"></table></div>
       <div id="fuel_out" class="kpis"></div>
       <details class="why"><summary>Por tramo, con el viento de cada uno</summary><div class="phwrap"><table id="fuel_tbl" class="grid phases"></table></div></details>
-      <details class="why"><summary>Cómo se calculó</summary><p id="fuel_note"></p></details>
     </div>
 
     <div class="card">
@@ -362,7 +345,6 @@
           <tr><td>Equipaje zona B</td><td><input id="w_bagB" type="number" value="0"></td><td id="d_bagB"></td><td id="m_bagB"></td></tr>
         </tbody>
       </table>
-      <p class="hint">El combustible de arriba y el peso vacío de «Tu avión» entran solos. Brazos, límites y envolvente son los del POH del modelo.</p>
     </div>
 
     <div class="card">
@@ -379,7 +361,6 @@
   </div>
   <div id="perf" class="blk">
     <h2 class="blkh">Despegue y aterrizaje</h2>
-    <p class="blkp">Con las tablas del POH: ¿cabes en la pista que tienes?</p>
       <div class="card margincard">
         <label>Margen de seguridad sobre la pista
           <select id="p_margin">
@@ -389,11 +370,6 @@
             <option value="25" selected>+25 % (recomendado)</option>
             <option value="50">+50 % (muy conservador)</option>
           </select></label>
-        <details class="why">
-          <summary>¿Por qué se suma un margen?</summary>
-          <p>Las tablas del POH se midieron con un avión nuevo, motor en perfecto estado, técnica de piloto de pruebas y pista ideal (pavimentada, seca y plana). Un avión con horas de uso, una técnica menos fina, un viento mal estimado o una pista algo distinta rara vez repiten esas cifras.</p>
-          <p>Por eso se suma un porcentaje a la <b>distancia total hasta/desde 50 ft</b> (no solo al recorrido en tierra). Es una práctica de seguridad habitual entre instructores y escuelas, <b>no un valor del POH</b>. Con «Sin margen» ves exactamente lo que dice el POH.</p>
-        </details>
       </div>
     <div class="seg" id="perf_seg" role="tablist">
       <button type="button" class="on" data-sub="perf_dep" role="tab">Salida <small id="perf_seg_dep"></small></button>
@@ -417,14 +393,14 @@
           <svg id="ld_fig" class="fig" viewBox="0 0 480 190" role="img" aria-label="Pista y recorrido de aterrizaje"></svg>
         </div>
     </div>
-    <p class="hint">Interpolación entre los valores de las tablas del POH, sin extrapolar fuera de ellas. Viento y hierba seca siguen las notas del POH; «mojado» es una estimación propia. El margen es una práctica recomendada, no un valor del POH. Cruce sobre el umbral a 50 ft.</p>
+    <p class="hint">Interpolado de las tablas del POH, sin extrapolar. «Mojado» y el margen son estimaciones propias, no valores del POH.</p>
   </div>
   <button class="primary next" type="button" data-go="pvo">Siguiente: resumen y PVO <span aria-hidden="true">→</span></button>
 </section>
 
 <!-- ============ 4 · RESUMEN Y PVO ============ -->
 <section id="pvo" class="tab">
-  <div class="pagehead"><h1><i class="stepno">4</i>Resumen</h1><p>Revisa lo que está confirmado y genera la bitácora de navegación (PVO) para imprimir o llevar en el celular.</p></div>
+  <div class="pagehead"><h1><i class="stepno">4</i>Resumen</h1></div>
   <div id="pvo_review" class="card noprint" aria-live="polite"></div>
   <div id="pvo_none" class="msg warn" hidden>Crea una ruta con al menos dos puntos (paso 1) para generar la bitácora.</div>
   <div id="pvo_body">
@@ -447,7 +423,7 @@
 
 <!-- ============ INFORMACIÓN ADICIONAL ============ -->
 <section id="info" class="tab">
-  <div class="pagehead"><h1>Información adicional</h1><p>Lo que no hace falta mientras planificas, pero conviene tener a mano.</p></div>
+  <div class="pagehead"><h1>Información adicional</h1></div>
   <div class="seg" id="info_seg" role="tablist">
     <button type="button" class="on" data-sub="info_ad" role="tab">Aeródromos</button>
     <button type="button" data-sub="info_air" role="tab">Espacios aéreos</button>
@@ -482,14 +458,14 @@
   <div id="info_rv" class="subpanel" data-seg="info_seg">
     <div class="card">
       <h2>Salidas y llegadas visuales (AIP)</h2>
-      <p class="hint" id="rv_empty">Aparecen cuando el origen o el destino de tu ruta tiene rutas visuales publicadas en el AIP (hoy: aeródromos de Santiago).</p>
+      <p class="hint" id="rv_empty">Sin rutas visuales publicadas para el origen o el destino.</p>
       <div id="rt_vrc" class="rt-vrc" hidden></div>
       <div id="rt_rv" class="rt-rv" hidden></div>
     </div>
   </div>
 
   <div id="info_plane" class="subpanel" data-seg="info_seg">
-    <p class="msg warn">Estos datos están transcritos del POH. Verifícalos contra tu ejemplar antes de volar con ellos: si ves una diferencia, confía en el POH y no en la app.</p>
+    <p class="msg warn">Datos transcritos del POH: verifícalos contra tu ejemplar. Si difieren, vale el POH.</p>
     <div id="spd_view"></div>
     <div id="lim_view"></div>
     <div id="tab_view"></div>

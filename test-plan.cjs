@@ -265,4 +265,69 @@ t('unsavedIdx: solo los puntos propios que no están en la biblioteca', () => {
   assert.deepStrictEqual(P.unsavedIdx(r, []), [1, 2, 3]); assert.deepStrictEqual(P.unsavedIdx([], lib), []);
 });
 
+// ---------- salida: pista, altitud de viraje y primer tramo ----------
+const RUTA = require('./ruta.js');
+t('salida: validación de pista y altitud', () => {
+  assert.deepStrictEqual(P.depClean({ rwy: '19', alt: 3000 }), { rwy: '19', alt: 3000 });
+  assert.deepStrictEqual(P.depClean({ rwy: '17l', alt: '2.600' }), { rwy: '17L', alt: 2600 }, '«2.600» es dos mil seiscientos');
+  assert.deepStrictEqual(P.depClean({ rwy: '17L', alt: 'abc' }), { rwy: '17L' }, 'una altitud ilegible se descarta y la pista queda');
+  assert.deepStrictEqual(P.depClean({ rwy: '26', alt: '3200' }), { rwy: '26', alt: 3200 });
+  assert.strictEqual(P.depClean({ rwy: '37', alt: -5 }), null); assert.strictEqual(P.depClean({ rwy: '00' }), null); assert.strictEqual(P.depClean({ alt: 99999 }), null);
+  assert.strictEqual(P.depClean(null), null); assert.strictEqual(P.depClean('x'), null);
+  assert.strictEqual(P.depReady({ rwy: '19', alt: 3000 }), true); assert.strictEqual(P.depReady({ rwy: '19' }), false); assert.strictEqual(P.depReady({ alt: 3000 }), false);
+});
+t('salida: rumbo magnético de la pista', () => {
+  assert.strictEqual(P.rwyMag('19'), 190); assert.strictEqual(P.rwyMag('26'), 260); assert.strictEqual(P.rwyMag('01'), 10); assert.strictEqual(P.rwyMag('36'), 360); assert.strictEqual(P.rwyMag('17L'), 170); assert.strictEqual(P.rwyMag('xx'), null);
+});
+t('salida: solo un aeródromo la lleva y se conserva al guardar, cambiar el destino o el mismo origen', () => {
+  const r = P.normalize([AD1, { lat: -33.4, lon: -70.6, nm: 'Estadio' }, AD2]);
+  const d = P.setDepAt(r, { rwy: '19', alt: 3000 });
+  assert.deepStrictEqual(d[0].dep, { rwy: '19', alt: 3000 }); assert.strictEqual(r[0].dep, undefined, 'la ruta original no cambia');
+  assert.strictEqual(P.setDepAt(d, { rwy: '19', alt: 3000 }), d, 'igual = la misma ruta');
+  assert.strictEqual(P.setDepAt(d, null)[0].dep, undefined); assert.strictEqual(P.setDepAt(r, null), r);
+  const sinAd = P.normalize([{ lat: -33.4, lon: -70.6, nm: 'Cancha' }, AD2]); assert.strictEqual(P.setDepAt(sinAd, { rwy: '19', alt: 3000 }), sinAd, 'un waypoint propio no tiene pistas');
+  assert.deepStrictEqual(P.normalize(JSON.parse(JSON.stringify(d)))[0].dep, { rwy: '19', alt: 3000 }, 'sobrevive al guardado');
+  assert.strictEqual(P.normalize([{ ...AD1, dep: { rwy: 'zz', alt: 'x' } }])[0].dep, undefined, 'datos malos no pasan');
+  assert.strictEqual(P.setEnds(d, AD1, AD3)[0].dep.rwy, '19', 'mismo origen: conserva la salida');
+  assert.strictEqual(P.setEnds(d, AD3, null)[0].dep, undefined, 'otro origen: sin salida');
+  assert.strictEqual(P.reverse(d)[2].dep, undefined, 'al invertir, el nuevo destino no arrastra la salida');
+  assert.strictEqual(P.sameRoute(r, d), false, 'un cambio de salida es un cambio de la ruta (deshacer)');
+});
+t('salida: el primer tramo parte del punto donde termina el ascenso', () => {
+  // SCTB, pista 19 (190°M), declinación 0,9° E, 1,2 NM de ascenso hasta la altitud de viraje
+  const o = P.normalize([AD1])[0], w = { lat: -33.4647, lon: -70.6097, nm: 'Estadio Nacional' };
+  const base = P.normalize([AD1, w, AD2]);
+  const dep = P.setDepAt(base, { rwy: '19', alt: 2600 });
+  const sin = RUTA.legsOf(dep);                                   // sin ascenso calculado: directo desde el aeródromo
+  assert.strictEqual(sin[0].co, undefined); near(sin[0].tc, RUTA.inv(o, w).brg, 1e-9);
+  assert.strictEqual(P.withClimbOut(dep, () => null, 0.9), dep, 'sin dato de ascenso no se cambia nada');
+  assert.strictEqual(P.withClimbOut(base, () => 1.2, 0.9), base, 'sin salida definida no se cambia nada');
+  const soloPista = P.setDepAt(base, { rwy: '19' }); assert.strictEqual(P.withClimbOut(soloPista, () => 1.2, 0.9), soloPista, 'falta la altitud: no se calcula');
+  const x = P.withClimbOut(dep, (p, d) => { assert.strictEqual(p.i, 'SCTB'); assert.strictEqual(d.alt, 2600); return 1.2; }, 0.9);
+  near(x[0].dep.hdg, 190.9, 1e-9); assert.strictEqual(x[0].dep.dc, 1.2); assert.strictEqual(dep[0].dep.dc, undefined, 'no modifica la ruta guardada');
+  const L = RUTA.legsOf(x);
+  assert.ok(L[0].co, 'hay punto de viraje'); near(RUTA.inv(o, L[0].co).nm, 1.2, 1e-6); near(RUTA.inv(o, L[0].co).brg, 190.9, 1e-4);
+  near(L[0].tc, RUTA.inv(L[0].co, w).brg, 1e-9); near(L[0].nm, 1.2 + RUTA.inv(L[0].co, w).nm, 1e-9);
+  assert.ok(Math.abs(L[0].tc - sin[0].tc) > 1, 'el rumbo cambia respecto del directo desde el aeródromo');
+  assert.strictEqual(L.length, sin.length); near(L[1].tc, sin[1].tc, 1e-9);                 // el resto de los tramos no cambia
+  const pl = RUTA.plan(x, { tas: 110, gph: 8, climb: { min: 5, gal: 0.6, nm: 6 }, taxi: 1, resMin: 30, wdir: 0, wspd: 0, vari: 0.9 });
+  near(pl.legs[0].tc, L[0].tc, 1e-9); near(pl.legs[0].nm, L[0].nm, 1e-9); near(pl.nm, L[0].nm + L[1].nm, 1e-9);
+});
+t('salida: textos del AIP → pista y altitud de viraje (sin inventar)', () => {
+  const { extraer } = require('./db/dep_rv.cjs');
+  assert.deepStrictEqual(extraer('DEP RWY 19 ASC en RWY HDG hasta 3.000 FT AMSL, viraje derecha para cruzar por el Este del Estadio Nacional a 4.000 FT AMSL'), { rwy: '19', alt: 3000 });
+  assert.deepStrictEqual(extraer('DEP RWY 26 ASC a 3500 FT AMSL DCT costado Norweste Cerro San Cristóbal, posterior ASC a 4.000 FT'), { rwy: '26', alt: 3500 });
+  assert.deepStrictEqual(extraer('DEP RWY 26, ASC hasta 3200 FT AMSL, viraje izquierda ASC hasta 4000 FT QNH SCTB'), { rwy: '26', alt: 3200 });
+  assert.deepStrictEqual(extraer('DEP RWY 19 hasta cuadra Weste Quebrada de Macul, en ASC 4.000 FT DCT ladera Este Cerro Las Cabras'), { rwy: '19' }, 'una altitud más adelante en la ruta no es la de viraje');
+  assert.deepStrictEqual(extraer('DEP RWY 19 viraje izquierda ASC rumbo norte directo a Cerro Colocalán FL 105'), { rwy: '19' });
+  assert.strictEqual(extraer('Utilizando canales de Salida al Norte hasta Cerro San Cristóbal a 4000 FT AMSL'), null);
+  const rv = JSON.parse(fs.readFileSync('./data/rutas_visuales.json', 'utf8')).rutas; let con = 0;
+  for (const r of rv) {
+    assert.deepStrictEqual(r.dep || null, r.tp === 'S' ? extraer(r.texto) : null, r.id + ': la salida sale del texto publicado y de nada más');
+    if (r.dep) { con++; assert.ok(r.texto.includes('DEP RWY ' + r.dep.rwy), r.id); if (r.dep.alt) assert.ok(/\d[.]?\d{3} ?FT/.test(r.texto) && r.texto.replace(/\./g, '').includes(r.dep.alt + ' FT'), r.id + ': la altitud está en el texto'); }
+  }
+  assert.ok(con >= 9, 'hay salidas con pista publicada');
+  assert.deepStrictEqual(rv.find(r => r.id === 'RV05').dep, { rwy: '19', alt: 3000 }); assert.deepStrictEqual(rv.find(r => r.id === 'RV02').dep, { rwy: '19', alt: 2600 });
+});
+
 console.log(process.exitCode ? 'test-plan: HAY FALLAS' : `test-plan: ${n} pruebas OK`);
