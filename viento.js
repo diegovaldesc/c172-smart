@@ -80,21 +80,46 @@
   // ---------- red ----------
   const VARS = ['wind_speed_10m', 'wind_direction_10m', 'temperature_2m', 'surface_pressure', 'pressure_msl']
     .concat(...LEVELS.map(L => ['wind_speed_' + L + 'hPa', 'wind_direction_' + L + 'hPa', 'temperature_' + L + 'hPa']));
-  function buildUrl(points) {
+  const HOUR = 3600000, hourIso = ms => new Date(ms).toISOString().slice(0, 13) + ':00';
+  // win = { from, to } (ms): solo las horas que se usan (unas 8 en vez de 96, ~6 veces menos datos: más rápido y fiable con mala señal). Sin win: de ayer a 3 días.
+  function buildUrl(points, win) {
     const r = x => (+x).toFixed(3);
     return API + '?latitude=' + points.map(p => r(p.lat)).join(',') + '&longitude=' + points.map(p => r(p.lon)).join(',') +
-      '&hourly=' + VARS.join(',') + '&wind_speed_unit=kn&timezone=UTC&past_days=1&forecast_days=3';
+      '&hourly=' + VARS.join(',') + '&wind_speed_unit=kn&timezone=UTC' + (win ? '&start_hour=' + hourIso(win.from) + '&end_hour=' + hourIso(win.to) : '&past_days=1&forecast_days=3');
+  }
+  // Rango que ofrece la app: de ayer a 3 días. Fuera de él no se consulta (se avisa que la hora queda fuera del pronóstico).
+  const RANGE = { pastH: 24, aheadH: 72 };
+  const inRange = (ms, now) => ms >= now - RANGE.pastH * HOUR && ms <= now + RANGE.aheadH * HOUR;
+  // Una consulta con tiempo máximo y reintentos: una red lenta o un corte momentáneo ni deja la pantalla esperando para siempre ni se rinde al primer fallo.
+  // Se reintenta con red caída, tiempo agotado, 429 (muchas consultas) y 5xx; un error 4xx se informa de inmediato.
+  const RETRY = { tries: 3, waitMs: 800, timeoutMs: 12000, onRetry: null };      // las pruebas ponen waitMs en 0
+  const sleep = ms => ms > 0 ? new Promise(r => setTimeout(r, ms)) : Promise.resolve();
+  async function getJson(f, url) {
+    let last;
+    for (let k = 0; k < RETRY.tries; k++) {
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null, timer = ac ? setTimeout(() => ac.abort(), RETRY.timeoutMs) : 0;
+      let again = true;
+      try {
+        const res = await f(url, ac ? { signal: ac.signal } : undefined);
+        if (res.ok) return await res.json();
+        last = Object.assign(new Error('HTTP ' + res.status), { status: res.status });
+        again = res.status === 429 || res.status >= 500;
+      } catch (e) {
+        last = ac && ac.signal.aborted ? Object.assign(new Error('tiempo agotado'), { timeout: true }) : e;
+      } finally { clearTimeout(timer); }
+      if (!again) break;
+      if (k < RETRY.tries - 1) { if (RETRY.onRetry) RETRY.onRetry(k + 1); await sleep(RETRY.waitMs * (k + 1)); }
+    }
+    throw last;
   }
   // points: [{lat, lon}] -> respuestas (una por punto, en el mismo orden). Pide de a 12 puntos.
-  async function fetchPoints(points, fetchFn) {
+  async function fetchPoints(points, fetchFn, win) {
     const f = fetchFn || (typeof fetch !== 'undefined' ? fetch : null);
     if (!f) throw new Error('sin red');
     const out = [];
     for (let i = 0; i < points.length; i += 12) {
       const chunk = points.slice(i, i + 12);
-      const res = await f(buildUrl(chunk));
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const j = await res.json();
+      const j = await getJson(f, buildUrl(chunk, win));
       const arr = Array.isArray(j) ? j : [j];
       if (arr.length !== chunk.length || arr.some(x => !x || !x.hourly || !x.hourly.time)) throw new Error('respuesta inesperada');
       out.push(...arr);
@@ -137,10 +162,11 @@
     return { legs, dep: surfaceMet(resps[n], ctx.etdMs), arr: surfaceMet(resps[n + 1], sp.etaMs), etaMs: sp.etaMs, hpa: p };
   }
   async function fetchPlan(ctx, fetchFn) {
-    const { points } = pointsFor(ctx);
-    return compute(await fetchPoints(points, fetchFn), ctx);
+    const { sp, points } = pointsFor(ctx);
+    const win = { from: Math.floor(ctx.etdMs / HOUR) * HOUR - HOUR, to: Math.ceil(sp.etaMs / HOUR) * HOUR + 2 * HOUR };   // de una hora antes de salir a dos después de llegar
+    return compute(await fetchPoints(points, fetchFn, win), ctx);
   }
 
-  const api = { LEVELS, MAX_AGE_H, hpaOfPA, isaAt, toUV, fromUV, profileAt, interp, interpAt, hourIndex, samplePoints, buildUrl, fetchPoints, pointsFor, compute, fetchPlan };
+  const api = { LEVELS, MAX_AGE_H, hpaOfPA, isaAt, toUV, fromUV, profileAt, interp, interpAt, hourIndex, samplePoints, buildUrl, fetchPoints, getJson, RETRY, RANGE, inRange, pointsFor, compute, fetchPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VIENTO = api;
 })(typeof window !== 'undefined' ? window : globalThis);

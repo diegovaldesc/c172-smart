@@ -45,15 +45,32 @@
   // ---------- red ----------
   let busy = false;
   const status = (t, cls) => { const s = $('vi_status'); s.textContent = t; s.className = 'hint' + (cls ? ' ' + cls : ''); };
-  async function fetchWind() {
+  // por qué falló la última consulta (para decirlo, en vez de un «sin conexión» genérico)
+  let lastWhy = '', inflight = null;
+  const whyText = e => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Sin conexión a internet';
+    if (e && e.timeout) return 'El servicio de viento tardó demasiado en responder';
+    if (e && e.status === 429) return 'El servicio de viento recibió demasiadas consultas: espera un minuto';
+    if (e && e.status >= 500) return 'El servicio de viento no está disponible por ahora';
+    if (e && e.status) return 'El servicio de viento rechazó la consulta (error ' + e.status + ')';
+    if (e && /inesperada/.test(e.message)) return 'El servicio de viento respondió algo inesperado';
+    return 'No se pudo consultar el viento';
+  };
+  V.RETRY.onRetry = n => status('Consultando… (intento ' + (n + 1) + ')');
+  // si ya hay una consulta en curso se espera esa misma (no se descarta el pedido)
+  function fetchWind() { if (!inflight) inflight = doFetchWind().finally(() => { inflight = null; }); return inflight; }
+  async function doFetchWind() {
     const pts = route(), A = APP();
-    if (busy || pts.length < 2) return false;
+    lastWhy = '';
+    if (pts.length < 2) return false;
     const prm = A.params();
-    if (prm.err) { status('Revisa la altitud y las RPM: ' + prm.err, 'bad'); return false; }
+    if (prm.err) { lastWhy = 'Revisa la altitud y las RPM: ' + prm.err; status(lastWhy, 'bad'); return false; }
+    const etd0 = etdMs();
+    if (!V.inRange(etd0, Date.now())) { lastWhy = dayhm(etd0) + ' queda fuera del pronóstico (de ayer a 3 días)'; status(lastWhy + ': cambia la hora o escribe el viento.', 'bad'); return false; }
     busy = true; $('vi_fetch').disabled = true; status('Consultando…');
     $('vi_msg').replaceChildren();
     try {
-      const etd = etdMs(), res = await V.fetchPlan({ pts, tas: prm.tas, etdMs: etd, paFt: prm.alt });
+      const etd = etd0, res = await V.fetchPlan({ pts, tas: prm.tas, etdMs: etd, paFt: prm.alt });
       const now = Date.now(), errs = res.legs.filter(l => l.err).length;
       res.legs.forEach((l, i) => { if (!l.err) DATA.byLeg[legKey(pts[i], pts[i + 1])] = { dir: l.dir, spd: l.spd, tmp: l.tmp, src: 'vivo', at: now, etd, alt: prm.alt, clamp: l.clamp || null }; });
       const ends = legKey(pts[0], pts[pts.length - 1]);
@@ -67,7 +84,8 @@
       A.recalc();
       return !errs;
     } catch (e) {
-      status('Sin conexión: escribe el viento en la tabla.', 'bad');
+      lastWhy = whyText(e);
+      status(lastWhy + '. Intenta de nuevo o escribe el viento en la tabla.', 'bad');
       return false;
     } finally { busy = false; $('vi_fetch').disabled = false; }
   }
@@ -169,7 +187,7 @@
     if (!metOk()) await fetchWind();
     btn.disabled = false;
     const m = DATA.met && metOk() ? DATA.met[which] : null;
-    if (!m || m.dir == null) { note.textContent = 'Sin pronóstico: escribe las condiciones.'; return; }
+    if (!m || m.dir == null) { note.textContent = lastWhy ? lastWhy + '. Escribe las condiciones.' : 'Sin pronóstico: escribe las condiciones.'; return; }
     const when = which === 'dep' ? DATA.met.etd : DATA.met.etaMs;
     APP().setMet(which, m, when);
     note.textContent = `Pronóstico para ${dayhm(when)} (referencial; confirma con el METAR).`;

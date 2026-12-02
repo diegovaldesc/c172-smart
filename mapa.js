@@ -216,11 +216,11 @@
     const lg = groupLayers[g]; if (!lg || !map) return;
     if (groupOn(g)) { if (!map.hasLayer(lg)) lg.addTo(map); } else if (map.hasLayer(lg)) map.removeLayer(lg);
   }
-  function setGroup(g, on) { cfg.layers[g] = !!on; saveCfg(); applyGroup(g); scheduleDeclutter(); emit('layers', {}); }
+  function setGroup(g, on) { cfg.layers[g] = !!on; saveCfg(); applyGroup(g); scheduleDeclutter(); scheduleAim(); emit('layers', {}); }
   function setVista(v) {
     const set = VISTAS[v]; if (!set) return;
     GROUPS.forEach(g => { cfg.layers[g.id] = !!set[g.id]; });
-    saveCfg(); GROUPS.forEach(g => applyGroup(g.id)); scheduleDeclutter(); emit('layers', {});
+    saveCfg(); GROUPS.forEach(g => applyGroup(g.id)); scheduleDeclutter(); scheduleAim(); emit('layers', {});
   }
   function setBase(id) {
     cfg.base = id; saveCfg();
@@ -234,7 +234,7 @@
   // Zonas del mapa tapadas por controles flotantes: arriba el buscador; el panel «Mi ruta» abajo (móvil) o a la derecha (escritorio);
   // la ficha inferior; y la columna de controles redondos. Los encuadres y «dejar a la vista» las descuentan.
   const shownEl = e => { if (!e || e.hidden) return false; const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden'; };
-  function pads() {
+  function pads(core) {                                          // core: sin los botones sueltos (para ubicar la mira)
     const o = { t: 0, b: 0, l: 0, r: 0 };
     if (!map) return o;
     const m = map.getContainer().getBoundingClientRect(), W = m.width, H = m.height, q = s => document.querySelector('#rt_plan ' + s);
@@ -245,8 +245,8 @@
       else if (r.width < W * 0.6 && r.right < m.left + W * 0.5 && flat) o.l = Math.max(o.l, Math.min(r.right - m.left, W * 0.7));
       else if (!flat) o.b = Math.max(o.b, Math.min(m.bottom - r.top, H * 0.7));
     };
-    side($('rt_panel'), false); side(q('.rt-tools'), true);
-    const fab = q('.rt-addfab'); if (shownEl(fab)) { const r = fab.getBoundingClientRect(); o.b = Math.max(o.b, Math.min(m.bottom - r.top + 6, H * 0.7)); }   // el botón «Añadir punto» también tapa
+    side($('rt_panel'), false); if (!core) side(q('.rt-tools'), true);
+    const fab = q('.rt-addfab'); if (!core && shownEl(fab)) { const r = fab.getBoundingClientRect(); o.b = Math.max(o.b, Math.min(m.bottom - r.top + 6, H * 0.7)); }   // el botón «Añadir punto» también tapa
     const sh = $('rt_sheet');                                     // ficha: en el móvil ocupa el ancho y tapa abajo; en escritorio es una tarjeta a la izquierda y tapa ese costado
     if (shownEl(sh)) {
       const r = sh.getBoundingClientRect();
@@ -277,6 +277,50 @@
     map.panInside([lat, lon], { paddingTopLeft: [Math.max(40, p.l + 12), p.t + 30], paddingBottomRight: [Math.max(70, p.r + 12), p.b + 30], animate: true });
   }
 
+  // ---------- la mira ----------
+  // Cruz fija en el centro del espacio libre del mapa (lo que no tapan el buscador, el panel ni las fichas). Se mueve el mapa, no la mira:
+  // lo que queda bajo ella se señala y «Crear waypoint» crea el punto justo ahí.
+  let picks = [], aimPick = null, aimRaf = 0;
+  const AIM_R = 20;                                              // px: a esta distancia de la mira algo cuenta como «bajo la mira»
+  const dropPicks = kind => { picks = picks.filter(p => p.kind !== kind); };
+  function crossPt() { if (!map) return null; const p = pads(true), s = map.getSize(); return L.point((p.l + s.x - p.r) / 2, (p.t + s.y - p.b) / 2); }
+  function crossLL() { const c = crossPt(); if (!c) return null; const ll = map.containerPointToLatLng(c); return { lat: +ll.lat.toFixed(5), lon: +ll.lng.toFixed(5) }; }
+  function placeCross() {
+    const col = map && map.getContainer().parentElement, c = crossPt(); if (!col || !c) return;
+    col.style.setProperty('--cx', c.x.toFixed(1) + 'px'); col.style.setProperty('--cy', c.y.toFixed(1) + 'px');
+    updateAim();
+  }
+  // lo más cercano a la mira; los puntos de la ruta ganan por unos píxeles
+  function findAim() {
+    const c = crossPt(); if (!c) return null;
+    let best = null, bd = AIM_R;
+    const test = (m, p, bonus) => { if (!map.hasLayer(m)) return; const d = map.latLngToContainerPoint(m.getLatLng()).distanceTo(c) - bonus; if (d < bd) { bd = d; best = p; } };
+    picks.forEach(p => test(p.m, p, 0));
+    ptMarkers.forEach((m, i) => test(m, { kind: 'route', m, title: `${i + 1} · ${label(route[i], i)}`, sub: 'Punto de tu ruta', go: () => { api.select(i, { reveal: false }); emit('mapsel', { i }); } }, 8));
+    return best;
+  }
+  function updateAim() {
+    aimRaf = 0; if (!map) return;
+    const p = findAim();
+    if (p === aimPick || (p && aimPick && p.m === aimPick.m)) return;
+    aimPick = p; emit('aim', { pick: p ? { kind: p.kind, title: p.title, sub: p.sub } : null });
+  }
+  function scheduleAim() { if (!aimRaf) aimRaf = requestAnimationFrame(updateAim); }
+  // lleva un punto hasta la mira
+  function aimAt(ll) {
+    if (!map) return;
+    const off = map.latLngToContainerPoint(ll).subtract(crossPt());
+    autoFit = false;
+    if (Math.abs(off.x) < 1 && Math.abs(off.y) < 1) { updateAim(); return; }
+    map.panBy(off, { animate: true, duration: 0.35 });
+  }
+  // un marcador se registra como seleccionable con la mira: un primer toque lo lleva a la mira, un segundo toque (ya bajo la mira) abre su ficha
+  function addPick(m, kind, title, sub, go) {
+    const p = { kind, m, title, sub, go };
+    picks.push(p);
+    m.on('click', () => { if (moving != null) return; if (aimPick && aimPick.m === m) go(); else aimAt(m.getLatLng()); });
+  }
+
   let tapTimer = 0, autoFit = false, svgHit = {};
   // Zona de toque de una línea dibujada en el canvas: un trazo ancho e invisible (SVG) que sí recibe el dedo
   function hitLine(ll, pane, onClick) {
@@ -295,13 +339,14 @@
     map.createPane('focPane').style.zIndex = 440;
     svgHit = { vrc: L.svg({ pane: 'vrc', padding: 0.3 }), procPane: L.svg({ pane: 'procPane', padding: 0.3 }) };
     map.createPane('rutaPane').style.zIndex = 450;
-    // un toque abre la ficha del lugar; si resulta ser el primer toque de un doble toque (zoom), no se abre
+    // un toque en el fondo ya no crea puntos (eso lo hace la mira); solo avisa para cerrar la ficha de capas. Si es el primer toque de un doble toque (zoom), no avisa
     map.on('click', e => {
       if (moving != null) return;
       clearTimeout(tapTimer);
       tapTimer = setTimeout(() => emit('maptap', { lat: +e.latlng.lat.toFixed(5), lon: +e.latlng.lng.toFixed(5) }), 240);
     });
     map.on('dblclick zoomstart movestart', () => clearTimeout(tapTimer));
+    map.on('move zoom', scheduleAim); map.on('moveend zoomend', updateAim);
     const zoomCls = () => { const c = map.getContainer(), z = map.getZoom(); c.classList.toggle('rt-z0', z < 9); c.classList.toggle('rt-z1', z >= 9 && z < 11); c.classList.toggle('rt-z-vrc', z >= 11); };
     map.on('zoomend', () => { zoomCls(); scheduleDeclutter(); });
     map.on('moveend', scheduleDeclutter);
@@ -312,11 +357,12 @@
     if (window.ResizeObserver) new ResizeObserver(() => {
       if (!map) return;
       const kb = document.body.classList.contains('rt-kb');       // con el teclado abierto el mapa no se mueve
-      map.invalidateSize({ pan: !kb && !autoFit });
+      map.invalidateSize({ pan: !kb && !autoFit }); placeCross();
       clearTimeout(roT);
       roT = setTimeout(() => { if (map && autoFit && !kb) fitRoute({ animate: false }); }, 150);   // encuadra con el tamaño final, no con los intermedios de la animación del panel
       scheduleDeclutter();
     }).observe($('rt_map'));
+    if (window.ResizeObserver) { const ro2 = new ResizeObserver(placeCross); [$('rt_panel'), $('rt_sheet'), document.querySelector('#rt_plan .rt-top')].forEach(e => { if (e) ro2.observe(e); }); }   // la mira sigue el espacio libre
     setBase(cfg.base || 'osm');
     focusGroup = L.layerGroup().addTo(map);
     drawSpaces(); drawAerodromes(); drawCanales(); drawLib(); drawProc();
@@ -324,7 +370,7 @@
     renderRoute();
     if (route.length) fitRoute();
     fitted = true;
-    emit('mapready', {});
+    placeCross(); emit('mapready', {});
   }
   function centroid(g) {
     if (g.c) return g.c;
@@ -349,17 +395,17 @@
   function drawAerodromes() {
     if (!A() || !map) return;
     if (!groupLayers.ad) groupLayers.ad = L.layerGroup();
-    groupLayers.ad.clearLayers(); adMarkers = []; adEls = {};
+    groupLayers.ad.clearLayers(); adMarkers = []; adEls = {}; dropPicks('ad');
     for (const a of A().all()) {
       if (a.lat == null || a.lon == null) continue;
       const el = h('div', null, 'rt-ad t-' + (a.t || 'AD') + ' u-' + String(a.uso || 'PUB').replace('/', '-'));
       el.append(h('i'), h('span', a.i, 'rt-lbl'));
       adEls[a.i] = el;
       const m = L.marker([a.lat, a.lon], { icon: L.divIcon({ className: 'rt-adw', html: el, iconSize: [0, 0] }), pane: 'adPane', keyboard: true, title: a.i + ' ' + a.n, riseOnHover: true, bubblingMouseEvents: false });
-      m.on('click', () => { if (moving == null) emit('mapad', { ad: a }); });
+      addPick(m, 'ad', `${a.i} · ${a.n}`, 'Aeródromo', () => emit('mapad', { ad: a }));
       groupLayers.ad.addLayer(m); adMarkers.push(m);
     }
-    applyGroup('ad'); markInRoute();
+    applyGroup('ad'); markInRoute(); scheduleAim();
   }
   function markInRoute() { const on = new Set(route.filter(p => p.i).map(p => p.i)); for (const [k, el] of Object.entries(adEls)) el.classList.toggle('inroute', on.has(k)); }
 
@@ -367,13 +413,14 @@
   function drawLib() {
     if (!map) return;
     if (!groupLayers.wp) groupLayers.wp = L.layerGroup(); else groupLayers.wp.clearLayers();
+    dropPicks('lib');
     for (const w of lib) {
       const el = h('div', null, 'rt-lw'); el.append(h('i'), h('span', w.nm));
       const m = L.marker([w.lat, w.lon], { icon: L.divIcon({ className: 'rt-lww', html: el, iconSize: [0, 0] }), pane: 'adPane', keyboard: true, title: w.nm, bubblingMouseEvents: false });
-      m.on('click', () => { if (moving == null) emit('maplib', { w }); });
+      addPick(m, 'lib', w.nm, 'Waypoint propio', () => emit('maplib', { w }));
       groupLayers.wp.addLayer(m);
     }
-    applyGroup('wp'); scheduleDeclutter();
+    applyGroup('wp'); scheduleDeclutter(); scheduleAim();
   }
 
   // ---------- rutas visuales (trazado de las cartas VRC ENR 7.9 / 7.10) ----------
@@ -446,7 +493,7 @@
   }
   function drawVrc() {
     if (!map) return;
-    const g = groupLayers.vrc || (groupLayers.vrc = L.layerGroup()); g.clearLayers();
+    const g = groupLayers.vrc || (groupLayers.vrc = L.layerGroup()); g.clearLayers(); dropPicks('pub'); dropPicks('ref');
     const mine = rvMatcher();
     for (const r of rvVisible()) {                    // todas las rutas publicadas; las de tu origen, destino y rumbo van más marcadas
       const pts = rvPts(r); if (pts.length < 2) continue;
@@ -463,11 +510,11 @@
     marks.forEach(q => {
       const el = h('div', null, 'rt-rf k-' + (q.pub ? 'pub' : q.kind || 'lugar')); el.append(h('i'), h('span', q.name));
       const m = L.marker([q.lat, q.lon], { pane: 'vrc', keyboard: true, title: (q.full || q.name) + (q.pub ? ' (punto publicado, ENR 7.7)' : ' (posición referencial)'), bubblingMouseEvents: false, icon: L.divIcon({ className: 'rt-rfw', html: el, iconSize: [0, 0] }) });
-      m.on('click', () => { if (moving != null) return; if (q.pub) emit('mappub', { k: q.pub, p: RV.puntos[q.pub] }); else emit('mapref', { id: q.ref, ref: REF[q.ref] }); });
+      addPick(m, q.pub ? 'pub' : 'ref', q.full || q.name, q.pub ? 'Punto publicado en el AIP' : 'Referencia de las cartas VRC', () => { if (q.pub) emit('mappub', { k: q.pub, p: RV.puntos[q.pub] }); else emit('mapref', { id: q.ref, ref: REF[q.ref] }); });
       g.addLayer(m);
     });
     vrcKey = vrcKeyNow();
-    applyGroup('vrc'); scheduleDeclutter();
+    applyGroup('vrc'); scheduleDeclutter(); scheduleAim();
   }
   // Trazado original de las cartas (flechas y bandas), reducido a líneas finas punteadas y apagado por defecto
   function drawCarta() {
@@ -504,7 +551,7 @@
   function drawProc() {
     if (!map || !PROC) return;
     ['proc', 'zi'].forEach(g => { if (groupLayers[g]) groupLayers[g].clearLayers(); else groupLayers[g] = L.layerGroup(); });
-    const gp = groupLayers.proc, seen = new Set(), used = new Set();
+    const gp = groupLayers.proc, seen = new Set(), used = new Set(); dropPicks('fix');
     const o = route.length ? route[0].i : null, d = route.length > 1 ? route[route.length - 1].i : null;
     const mine = pr => (pr.tp === 'S' && pr.ad === o) || (pr.tp === 'L' && pr.ad === d);   // los de tu origen y destino van más marcados
     for (const pr of PROC.procs) {
@@ -519,7 +566,7 @@
       if (seen.has(k) || !used.has(k)) continue; seen.add(k);
       const el = h('div', null, 'rt-fx'); el.append(h('i'), h('span', f.corto || f.n));
       const m = L.marker([f.lat, f.lon], { pane: 'procPane', icon: L.divIcon({ className: 'rt-fxw', html: el, iconSize: [0, 0] }), keyboard: true, title: f.n + ' (posición calculada)', bubblingMouseEvents: false });
-      m.on('click', () => { if (moving == null) emit('mapfix', { id: k, fix: f }); });
+      addPick(m, 'fix', f.n, 'Punto de notificación VFR', () => emit('mapfix', { id: k, fix: f }));
       gp.addLayer(m);
     }
     for (const z of PROC.zonas) {
@@ -527,7 +574,7 @@
       const sp = h('span', z.id.replace('ZI-', 'Instr. ')); sp.style.color = '#92400e';
       groupLayers.zi.addLayer(L.marker(centroid({ r: z.r }), { icon: L.divIcon({ className: 'rt-sl', html: sp, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'esp' }));
     }
-    applyGroup('proc'); applyGroup('zi'); scheduleDeclutter();
+    applyGroup('proc'); applyGroup('zi'); scheduleDeclutter(); scheduleAim();
   }
   const zonesAt = (lat, lon) => PROC ? PROC.zonas.filter(z => R.inside({ r: z.r }, lat, lon)) : [];
 
@@ -727,7 +774,7 @@
       const el = h('div', `${pad3(magOf(lg.tc))}°M · ${nf(lg.nm, lg.nm < 10 ? 1 : 0)} NM`, 'rt-leg');
       legMarkers.push(L.marker([mid.lat, mid.lon], { icon: L.divIcon({ className: 'rt-legw', html: el, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'rutaPane' }).addTo(map));
     }
-    markInRoute(); scheduleDeclutter();
+    markInRoute(); scheduleDeclutter(); scheduleAim();
   }
 
   // ---------- etiquetas sin superponerse ----------
@@ -921,7 +968,8 @@
     showProc, showVrc, showRv, clearFocus, focus: () => focusInfo,
     tmp(lat, lon) { if (!map) return; if (tmpMarker) map.removeLayer(tmpMarker); const el = h('div', null, 'rt-tmp'); el.append(h('i')); tmpMarker = L.marker([lat, lon], { icon: L.divIcon({ className: 'rt-lww', html: el, iconSize: [0, 0] }), interactive: false, keyboard: false, pane: 'rutaPane' }).addTo(map); },
     clearTmp() { if (tmpMarker && map) { map.removeLayer(tmpMarker); tmpMarker = null; } },
-    invalidate() { if (map) { map.invalidateSize({ pan: false }); scheduleDeclutter(); } },
+    invalidate() { if (map) { map.invalidateSize({ pan: false }); placeCross(); scheduleDeclutter(); } },
+    cross: crossLL, aim: () => aimPick, goAim() { if (aimPick) aimPick.go(); },
     fitIfAuto() { if (map && autoFit && route.length) fitRoute(); },       // si la ruta sigue encuadrada, se vuelve a encuadrar con el espacio libre nuevo (panel abierto o cerrado)
     // Recomendación de rutas visuales publicadas: solo las que sirven al origen/destino y al rumbo de esta ruta (nada para un vuelo fuera de esas zonas)
     routeX, xr, legs: legsX,

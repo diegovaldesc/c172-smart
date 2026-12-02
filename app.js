@@ -596,7 +596,7 @@ function calcTrip() {
   if (wind === 'none') notes.push('Sin viento definido: el cálculo supone aire en calma. Defínelo en el paso 2.');
   else if (wind === 'partial') notes.push('Falta el viento de algún tramo: ahí se supuso aire en calma (paso 2).');
   if (have_w.some(w => w.stale)) notes.push('Parte del viento viene de un pronóstico desactualizado o de otra hora o altitud: actualízalo en el paso 2.');
-  TRIP = { pts, prm, pl, winds, wind, alt, alts, galAlt, total, have, cap, over, short, landGal, trip: prm.taxi + pl.galEnroute, cMin, landMin: burn > 0 ? Math.max(0, landGal) / burn * 60 : 0, reach: reachWith(have), reachFull: reachWith(cap), notes, flightMin: pl.min + (alt ? alt.min : 0) };
+  TRIP = { pts, prm, pl, winds, wind, alt, alts, galAlt, total, have, cap, over, short, landGal, trip: prm.taxi + pl.galEnroute, cMin, landMin: burn > 0 ? Math.max(0, landGal) / burn * 60 : 0, reach: reachWith(have), reachFull: reachWith(cap), notes, flightMin: pl.min + (alt ? alt.min : 0), entered: !isBlank('f_gal') };
   enrouteFuel = pl.galEnroute;
   renderCarga();
 }
@@ -604,12 +604,13 @@ function calcTrip() {
 function renderCarga() {
   const V = $('fuel_verdict'), T = TRIP;
   V.replaceChildren(); $('fuel_tbl').replaceChildren(); $('fuel_phases').replaceChildren(); $('fuel_out').replaceChildren(); $('fuel_ans').replaceChildren();
-  $('fuel_sub').hidden = true; $('fuel_apply').disabled = true;
+  $('fuel_sub').hidden = true; $('fuel_card').hidden = true; $('fuel_apply').disabled = true;
   const verdict = (cls, title, text) => { const d = mk('div', null, 'verdict ' + cls); d.append(mk('b', title), mk('span', text)); V.append(d); return d; };
   if (!T || T.none) { verdict('warn', 'Todavía no hay ruta', 'Crea la ruta en el paso 1 y aquí verás si el combustible alcanza.'); return; }
   if (T.err) { verdict('bad', 'No se puede calcular', T.err); return; }
   const { prm, pl, alt } = T, resMin = prm.resMin;
   if (T.over) verdict('bad', 'No llegas sin escala', `La ruta pide ${dF(T.total)} y los tanques rinden ${dF(T.cap, 0)}. Con tanques llenos y ${fmt(resMin)} min de reserva alcanzas unas ${fmt(T.reachFull)} NM. Haz escala o baja las RPM.`);
+  else if (!T.entered) verdict('wait', 'Falta el combustible cargado', `Para esta ruta necesitas ${dF(T.total)}. Ingresa cuánto vas a cargar para ver si alcanza.`);
   else if (T.short) verdict('bad', 'El combustible NO alcanza', `Te faltan ${diffF(T.total - T.have)}. Con lo cargado llegas hasta unas ${fmt(T.reach)} NM sin tocar la reserva. Usa «Cargar el combustible necesario».`);
   else if (T.wind !== 'ok') {
     // alcanza, pero con el viento sin definir: provisorio (ámbar), no «todo bien». Las cifras van en las cuatro respuestas de abajo, que quedan marcadas como provisorias.
@@ -625,16 +626,16 @@ function renderCarga() {
   $('fuel_apply').disabled = T.over;
 
   // Las cuatro preguntas del piloto, con un solo total por ruta (el mismo que ve el PVO y la pestaña Ruta)
-  const prov = T.wind !== 'ok', cls = T.over || T.short ? 'bad' : 'ok', cruiseMin = pl.min - T.cMin;
+  const prov = T.wind !== 'ok', cls = T.over || (T.entered && T.short) ? 'bad' : 'ok', cruiseMin = pl.min - T.cMin;
   const dur = m => (m < 60 ? mm(m) : hm(m / 60));   // «11 min», no «0 h 11 min»
   const big = s => { const i = s.lastIndexOf(' '); return `${s.slice(0, i)}<small> ${s.slice(i + 1)}</small>`; };
   const ans = (q, value, sub, c = '', p = false) => `<div class="ans ${c}${p ? ' prov' : ''}"><span class="aq">${q}</span><b>${big(value)}</b><span class="as">${sub}</span>${p ? '<em>provisorio</em>' : ''}</div>`;
   $('fuel_ans').innerHTML =
     ans('¿Cuánto consumo hasta el destino?', dF(T.trip), `${hm(pl.min / 60)} de vuelo · ${fmt(pl.nm)} NM (incluye el rodaje)`, '', prov) +
     ans('¿Cuánto debo cargar?', dF(T.total), T.over ? `más de lo que rinden tus tanques (${dF(T.cap, 0)})` : `con reserva de ${fmt(resMin)} min${alt ? ' y alterno' : ''}`, cls, prov) +
-    ans('¿Cuánto llevo?', dF(T.have), T.short ? `te faltan ${diffF(T.total - T.have)}` : `te sobran ${diffF(T.have - T.total)}`, T.short ? 'bad' : 'ok', prov) +
-    ans('¿Con cuánto llego?', dF(Math.max(0, T.landGal)), T.landGal < 0 ? 'se acaba antes del destino' : T.short ? `${dur(T.landMin)} más de vuelo: sin cubrir la reserva${alt ? ' y el alterno' : ''}` : `${dur(T.landMin)} más de vuelo · reserva ${fmt(resMin)} min`, T.short ? 'bad' : 'ok', prov);
-  $('fuel_out').innerHTML = kpi('Tiempo de vuelo', hm(T.flightMin / 60)) + kpi('Distancia', fmt(pl.nm) + ' NM') + kpi(`Alcance con ${dF(T.have, 0)} y reserva`, fmt(T.reach) + ' NM', T.short ? 'bad' : '');
+    (!T.entered ? '' : ans('¿Cuánto llevo?', dF(T.have), T.short ? `te faltan ${diffF(T.total - T.have)}` : `te sobran ${diffF(T.have - T.total)}`, T.short ? 'bad' : 'ok', prov)) +
+    (!T.entered ? '' : ans('¿Con cuánto llego?', dF(Math.max(0, T.landGal)), T.landGal < 0 ? 'se acaba antes del destino' : T.short ? `${dur(T.landMin)} más de vuelo: sin cubrir la reserva${alt ? ' y el alterno' : ''}` : `${dur(T.landMin)} más de vuelo · reserva ${fmt(resMin)} min`, T.short ? 'bad' : 'ok', prov));
+  $('fuel_out').innerHTML = kpi('Tiempo de vuelo', hm(T.flightMin / 60)) + kpi('Distancia', fmt(pl.nm) + ' NM') + (!T.entered ? '' : kpi(`Alcance con ${dF(T.have, 0)} y reserva`, fmt(T.reach) + ' NM', T.short ? 'bad' : ''));
 
   // desglose por fase: rodaje, ascenso, crucero, (alterno) y reserva; la suma es el total de arriba
   const ph = [['Rodaje + despegue', null, prm.taxi]];
@@ -646,9 +647,10 @@ function renderCarga() {
   ['Fase', 'Tiempo', 'Comb.'].forEach(t => phr.append(mk('th', t))); phh.append(phr);
   ph.forEach(([n, m, g]) => { const tr = mk('tr'); tr.append(mk('td', n), mk('td', m == null ? '—' : mm(m)), mk('td', dF(g))); pb.append(tr); });
   pfr.append(mk('td', 'Total a cargar'), mk('td', hm((pl.min + (alt ? alt.min : 0) + resMin) / 60)), mk('td', dF(T.total))); pf.append(pfr);
-  $('fuel_phases').append(phh, pb, pf); $('fuel_sub').hidden = false;
+  $('fuel_phases').append(phh, pb, pf); $('fuel_sub').hidden = false; $('fuel_card').hidden = false;
 
-  // tabla por tramo: lo que queda en el tanque después de cada fase
+  // tabla por tramo: lo que queda en el tanque después de cada fase (solo con el combustible ya ingresado)
+  $('fuel_why').hidden = !T.entered; if (!T.entered) return;
   let left = T.have;
   const rows = [], row = (a, sub, t, g) => {
     left -= g;
@@ -676,26 +678,26 @@ function renderStatus(valid = true) {
   $('seg_arr').textContent = pts.length > 1 && pts[pts.length - 1].i ? pts[pts.length - 1].i : '';
   $('perf_seg_dep').textContent = $('seg_dep').textContent; $('perf_seg_arr').textContent = $('seg_arr').textContent;
   const exEmpty = emptyIsExample();
-  $('plane_sum').textContent = MODEL.nombre + (exEmpty ? ' · peso vacío de ejemplo' : ` · vacío ${dW(num('w_empty') * wf)}`); $('plane_sum').className = exEmpty ? 'warn' : ''; $('empty_note').hidden = !exEmpty;
+  $('plane_sum').textContent = MODEL.nombre + ` · vacío ${dW(num('w_empty') * wf)}`; $('plane_sum').className = ''; $('empty_note').hidden = !exEmpty;
   const goTo = (id, target, open = '') => { const b = $(id); b.dataset.go = target; b.dataset.open = open; };
   $('model_specs').textContent = `MTOW ${dW(LIM.mtow)} · ${dF(LIM.fuelMax, 0)} utilizables · Fuente: ${MODEL.poh}`;
   if (!valid) { ['st_fuel', 'st_wb', 'st_rwy'].forEach(id => setPill(id, 'warn', 'Revisa los datos')); return; }
   const T = TRIP;
-  goTo('st_fuel', !T || T.none ? 'ruta' : !T.err && !T.over && !T.short && T.wind !== 'ok' ? 'viento' : 'carga');   // «Sin viento» lleva a definir el viento
+  goTo('st_fuel', !T || T.none ? 'ruta' : !T.err && !T.over && T.entered && !T.short && T.wind !== 'ok' ? 'viento' : 'carga');   // «Sin viento» lleva a definir el viento
   if (!T || T.none) setPill('st_fuel', 'off', 'Sin ruta');
   else if (T.err) setPill('st_fuel', 'bad', 'No se calcula');
   else if (T.over) setPill('st_fuel', 'bad', 'No llegas');
+  else if (!T.entered) setPill('st_fuel', 'off', 'Sin ingresar');
   else if (T.short) setPill('st_fuel', 'bad', `Faltan ${diffF(T.total - T.have)}`);
   else if (T.wind !== 'ok') setPill('st_fuel', 'warn', { none: 'Sin viento', partial: 'Falta viento', stale: 'Viento caducado' }[T.wind]);   // provisorio: no es un «sobran» confiable
   else setPill('st_fuel', 'ok', `Sobran ${dF(T.have - T.total)}`);
   const w = SUM.wb;
-  if (w && w.ok && exEmpty) goTo('st_wb', 'plane'); else goTo('st_wb', 'carga', 'wb');   // «Peso ejemplo» lleva a poner el peso vacío de tu matrícula
-  if (!w) setPill('st_wb', 'off', '—');
+  goTo('st_wb', 'carga', 'wb');
+  if (!w) setPill('st_wb', 'off', loadMissing().length ? 'Faltan datos' : '—');
   else if (!w.ok) setPill('st_wb', 'bad', 'Fuera de límites');
-  else if (exEmpty) setPill('st_wb', 'warn', 'Peso ejemplo');   // dentro de límites, pero con el peso vacío de ejemplo del POH
   else setPill('st_wb', 'ok', 'Dentro de límites');
   const pr = [SUM.to, SUM.ld].filter(Boolean);
-  if (!pr.length || !routePts().length) { setPill('st_rwy', 'off', routePts().length ? '—' : 'Sin ruta'); goTo('st_rwy', routePts().length ? 'perf' : 'ruta'); }   // sin ruta no hay aeródromos: «cabes» sería un dato sin respaldo
+  if (!pr.length || !routePts().length) { const falta = loadMissing().length > 0; setPill('st_rwy', 'off', routePts().length ? (falta ? 'Faltan datos' : '—') : 'Sin ruta'); goTo('st_rwy', routePts().length ? (falta ? 'carga' : 'perf') : 'ruta'); }   // sin ruta no hay aeródromos: «cabes» sería un dato sin respaldo
   else {
     const rank = { ok: 0, warn: 1, bad: 2 }, worst = pr.reduce((a, b) => (rank[b.ok] > rank[a.ok] ? b : a)), cls = worst.ok;
     const prov = (SUM.to && SUM.to.prov && SUM.to.prov.length) || (SUM.ld && SUM.ld.prov && SUM.ld.prov.length);
@@ -725,7 +727,7 @@ function setMet(which, m, when) {
   recalc();
 }
 window.APP = {
-  go: t => go(t), start, mode: () => MODE, recalc: () => recalc(), params: tripParams, trip: () => TRIP, wb: () => WB, sum: () => SUM,
+  go: t => go(t), start, mode: () => MODE, missing: loadMissing, recalc: () => recalc(), params: tripParams, trip: () => TRIP, wb: () => WB, sum: () => SUM,
   fmt, hm, mm, dF, dW, mk, uf: unitF, uw: () => uw(), ff: () => ff, wf: () => wf, num, ptLabel,
   loadFuel, setMet, tankCap: () => LIM.fuelMax, have: () => num('f_gal') * ff, altitude: () => num('r_alt'),
   model: () => MODEL, atmosphere, variation: () => num('ru_var'), wbState, inEnvelope, climbOut,
@@ -756,10 +758,10 @@ function setModel(id, reset, tankId) {
   $('tank_row').hidden = MODEL.tanks.length < 2;
   readModel();
   if (reset) {
-    const w = lb => +(lb / wf).toFixed(wf === 1 ? 0 : 1), g = gal => +(gal / ff).toFixed(ff === 1 ? 0 : 1);
+    const w = lb => +(lb / wf).toFixed(wf === 1 ? 0 : 1);
     $('w_empty').value = w(MODEL.empty.w);
     $('a_empty').value = MODEL.empty.arm;
-    $('f_gal').value = g(Math.round(LIM.fuelMax * 0.75));
+    $('f_gal').value = '';                                  // el combustible lo ingresa la persona: no se precarga
     $('r_taxi').value = +(MODEL.climb.allow / ff).toFixed(1);   // rodaje y despegue: el valor del POH del modelo
     $('r_rpm').value = defaultRpm(MODEL);
   }
@@ -768,7 +770,7 @@ function setModel(id, reset, tankId) {
 }
 
 function renderModelUI() {
-  $('empty_note').textContent = 'Peso vacío y brazo de ejemplo del POH: reemplázalos por los de tu matrícula.';
+  $('empty_note').textContent = 'Peso vacío y brazo de ejemplo del POH. Si tienes los de tu matrícula, ingrésalos aquí.';
 }
 
 function sheetTable(sh, m) {
@@ -941,6 +943,19 @@ function setPerfWeights() {
     ? `Peso de aterrizaje ${dW(TOW - enrouteFuel * LIM.lbPerGal)}`
     : `Peso de aterrizaje ${dW(TOW)}`;
 }
+// Peso de pasajeros y combustible: en blanco es «aún no lo ingresé», no 0. Hasta entonces no se dan resultados que dependan de ellos.
+const isBlank = id => $(id).value.trim() === '';
+function loadMissing() { return [isBlank('w_front') && 'el peso de los pasajeros', isBlank('f_gal') && 'el combustible cargado'].filter(Boolean); }
+function gateLoad(falta) {
+  ['wb_res', 'chart', 'to_out', 'ld_out', 'to_fig', 'ld_fig', 'to_notes', 'ld_notes', 'dep_cond', 'arr_cond'].forEach(id => $(id).replaceChildren());
+  $('wb_msgs').replaceChildren(mk('div', `Ingresa ${falta.join(' y ')} para ver el resultado de peso y balance.`, 'msg wait'));
+  $('atm_out').innerHTML = atmKpis(atmosphere()); $('a_atm_out').innerHTML = atmKpis(atmosphere('a_'));
+  $('to_wtxt').textContent = ''; $('ld_wtxt').textContent = '';
+  $('to_notes').replaceChildren(mk('div', `Ingresa ${falta.join(' y ')} para calcular el despegue.`, 'msg wait'));
+  $('ld_notes').replaceChildren(mk('div', `Ingresa ${falta.join(' y ')} para calcular el aterrizaje.`, 'msg wait'));
+  Object.keys(SUM).forEach(k => { SUM[k] = null; });
+  TOW = 0; WB = null;
+}
 function recalc() {
   syncConds();
   save();
@@ -956,7 +971,9 @@ function recalc() {
     document.dispatchEvent(new CustomEvent('c172:calc', { detail: { ok: false } }));
     return;
   }
-  calcWB(); calcTrip(); setPerfWeights(); calcPerf(); renderStatus();
+  const falta = loadMissing();
+  if (falta.length) { gateLoad(falta); calcTrip(); } else { calcWB(); calcTrip(); setPerfWeights(); calcPerf(); }
+  renderStatus();
   document.dispatchEvent(new CustomEvent('c172:calc', { detail: { ok: true } }));
 }
 

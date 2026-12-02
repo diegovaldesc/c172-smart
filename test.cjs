@@ -53,7 +53,8 @@ load('app.js');
 const run=code=>vm.runInContext(code,ctx);
 const set=(id,v)=>nodes.get(id).value=String(v);
 const near=(a,b,tol,msg)=>assert(Math.abs(a-b)<=tol,(msg||'')+` esperado ${b}, obtenido ${a}`);
-const pick=id=>{set('fl_model',id);nodes.get('fl_model').events.change()};
+const pickBare=id=>{set('fl_model',id);nodes.get('fl_model').events.change()};   // la app ya no precarga el combustible al cambiar de modelo
+const pick=id=>{pickBare(id);set('f_gal',Math.round(run('LIM.fuelMax')*0.75));set('w_front',340);run('recalc()')};   // las demás pruebas parten de una carga típica ingresada
 const text=id=>nodes.get(id).textContent;
 const SCTB={lat:-33.45694,lon:-70.54722,i:'SCTB',n:'Eulogio Sánchez'},SCRG={lat:-34.17322,lon:-70.77569,i:'SCRG'},SCSE={lat:-29.91639,lon:-71.19944,i:'SCSE'},SCCI={lat:-53.0026,lon:-70.8546,i:'SCCI'};
 const pill=id=>({cls:nodes.get(id).querySelector('.dot').className.replace('dot ',''),txt:nodes.get(id).querySelector('small').textContent});
@@ -134,8 +135,40 @@ assert.equal(nodes.get('fuel_apply').disabled,true);assert.equal(pill('st_fuel')
 
 // ---------------------------------------------------------------- combustible de punta a punta con la ruta cargada (172S, tablas del POH)
 ROUTE.pts=[SCTB,SCRG,SCSE];
-set('r_mode','poh');set('r_alt',6000);set('r_rpm',2500);set('r_isa',0);set('r_extra',0);set('r_res',30);set('r_taxi',1.4);set('f_gal',40);set('elev',0);set('qnh',1013.25);
+set('r_mode','poh');set('r_alt',6000);set('r_rpm',2500);set('r_isa',0);set('r_extra',0);set('r_res',30);set('r_taxi',1.4);set('elev',0);set('qnh',1013.25);
 run('recalc()');
+
+// ---------------------------------------------------------------- el peso y el combustible los ingresa la persona: sin ellos no hay resultados que parezcan respuestas
+{
+  assert.deepEqual([...run('loadMissing()')],['el peso de los pasajeros','el combustible cargado'],'al abrir faltan los dos');
+  assert.equal(run('validateInputs()'),true,'en blanco no es un error: es un dato que falta');
+  assert.equal(run('SUM.wb'),null);assert.equal(run('SUM.to'),null);assert.equal(run('SUM.ld'),null);assert.equal(text('wb_res'),'');
+  assert(/Ingresa el peso de los pasajeros y el combustible cargado/.test(text('wb_msgs')),'sin datos de carga no hay peso y balance: hay un aviso');
+  assert(/para calcular el despegue/.test(text('to_notes'))&&/para calcular el aterrizaje/.test(text('ld_notes')));
+  assert.equal(pill('st_wb').txt,'Faltan datos');assert.equal(pill('st_rwy').txt,'Faltan datos');assert.equal(pill('st_rwy').cls,'off');
+  // la ruta ya está: lo que hay que cargar se sabe, pero NO se dice «el combustible alcanza» con un combustible que nadie ingresó
+  const T0=run('TRIP');assert.equal(T0.entered,false);
+  assert(/Falta el combustible cargado/.test(text('fuel_verdict'))&&/necesitas/.test(text('fuel_verdict')));
+  assert(!/El combustible alcanza|NO alcanza/.test(text('fuel_verdict')));
+  assert.equal(nodes.get('fuel_verdict').kids[0].className,'verdict wait');
+  const tl=nodes.get('fuel_ans').innerHTML.split('<div class="ans ').slice(1);
+  assert.equal(tl.length,2,'solo lo que no depende de lo cargado: consumo y cuánto cargar');
+  assert(/¿Cuánto debo cargar\?/.test(tl[1]));assert(!/¿Cuánto llevo\?|¿Con cuánto llego\?/.test(nodes.get('fuel_ans').innerHTML));assert(!/bad/.test(tl[1].split('"')[0]),'cuánto cargar no sale en rojo si todavía no hay nada cargado');
+  assert.equal(nodes.get('fuel_tbl').innerHTML,'');assert.equal(nodes.get('fuel_card').hidden,false,'el desglose de lo necesario sí se ve');assert.equal(nodes.get('fuel_why').hidden,true);
+  assert(!/Alcance con/.test(nodes.get('fuel_out').innerHTML));
+  assert.equal(pill('st_fuel').txt,'Sin ingresar');assert.equal(pill('st_fuel').cls,'off');assert.equal(nodes.get('fuel_apply').disabled,false,'se puede cargar lo necesario');
+  // peso ingresado, combustible todavía no: el peso y balance sigue pidiendo el combustible
+  set('w_front',340);run('recalc()');
+  assert.deepEqual([...run('loadMissing()')],['el combustible cargado']);assert(/Ingresa el combustible cargado/.test(text('wb_msgs')));assert.equal(run('SUM.wb'),null);
+  // «Cargar el combustible necesario» ingresa el combustible y aparecen los resultados
+  nodes.get('fuel_apply').events.click();
+  assert.equal(run('loadMissing().length'),0);assert.notEqual(run('SUM.wb'),null);assert.equal(run('TRIP.entered'),true);
+  assert.equal(nodes.get('fuel_ans').innerHTML.split('<div class="ans ').slice(1).length,4,'con el combustible ingresado vuelven las cuatro respuestas');
+  assert.equal(nodes.get('fuel_why').hidden,false);assert.notEqual(text('wb_res'),'');
+  // un 0 escrito a propósito sí cuenta como dato
+  set('f_gal',0);run('recalc()');assert.equal(run('TRIP.entered'),true);assert.equal(run('loadMissing().length'),0);
+  set('f_gal',40);set('w_front',340);run('recalc()');
+}
 assert.equal(text('chip'),'SCTB → SCSE (+1)');
 {
   const T=run('TRIP');assert(!T.err&&!T.none);
@@ -403,13 +436,13 @@ for(const [id,m] of Object.entries(MODELS)){const rpm=JSON.parse(run('(()=>{cons
 // ---------------------------------------------------------------- cambio de modelo
 ROUTE.pts=[SCTB,SCRG,SCSE];WIND.fn=()=>null;
 set('f_gal',29);run('recalc()');
-pick('c172m');
+pickBare('c172m');
 assert.equal(run('MODEL.id'),'c172m');assert.equal(nodes.get('fl_model').value,'c172m');
 assert.equal(run('LIM.mtow'),2300);assert.equal(run('LIM.fuelMax'),38,'tanque estándar del 172M');
-assert.equal(nodes.get('w_empty').value,'1381');assert.equal(nodes.get('a_empty').value,'38.67');assert.equal(nodes.get('f_gal').value,'29');
+assert.equal(nodes.get('w_empty').value,'1381');assert.equal(nodes.get('a_empty').value,'38.67');assert.equal(nodes.get('f_gal').value,'','al cambiar de modelo el combustible no se precarga: lo ingresa la persona');
 assert.equal(nodes.get('tank_row').hidden,false,'el 172M tiene dos tanques');
 assert(/Largo alcance/.test(nodes.get('m_tank').innerHTML));
-assert.equal(run('validateInputs()'),true);assert.equal(run('SUM.wb.ok'),true,'carga por defecto del 172M dentro de límites');
+assert.equal(run('validateInputs()'),true);assert.equal(run('SUM.wb'),null,'sin combustible no hay peso y balance');set('f_gal',29);run('recalc()');assert.equal(run('SUM.wb.ok'),true,'carga típica del 172M dentro de límites');
 assert(/Cessna 172M/.test(text('model_specs')));
 assert(/Ejemplo|POH/.test(text('empty_note')));
 // tanque de largo alcance y vuelta a estándar con combustible de más: se recorta a la capacidad
@@ -432,7 +465,7 @@ for(const id of ['c172r','c172p','c172n','c172s','c172m']){
   assert.equal(nodes.get('fl_model').value,id);
 }
 // en kg y litros con otro modelo (R: un solo tanque, una sola hoja de despegue)
-pick('c172r');set('u_w','kg');set('u_f','L');run('onUnitChange()');
+pick('c172r');set('f_gal',30);run('recalc()');set('u_w','kg');set('u_f','L');run('onUnitChange()');
 assert.equal(run('validateInputs()'),true);assert.equal(run('SUM.to.out'),undefined);
 ROUTE.pts=[];set('elev',0);set('qnh',1013.25);set('oat',0);set('to_surf',1);set('wspd',0);towTo(2450*0.45359237);
 assert(/solo para/.test(nodes.get('to_notes').innerHTML));
@@ -448,7 +481,7 @@ for(const id of ['chart','to_fig','ld_fig','to_out','ld_out','fuel_out','fuel_ve
   set('r_mode','poh');set('r_alt',6000);set('r_rpm',2500);set('r_isa',0);set('r_extra',0);set('r_res',30);set('r_taxi',1.4);set('elev',0);set('qnh',1013.25);set('ru_var',0.9);
   g.VIAJE.etdMs=()=>Date.UTC(2026,10,26,21,0);g.VIAJE.provenance=()=>'2 tramos con pronóstico de modelo de Open-Meteo.com (obtenido 20:26)';
   WIND.fn=(p,q)=>q===SCRG?{dir:148,spd:2,tmp:12}:{dir:24,spd:3,tmp:10};
-  load('pvo.js');
+  load('pvopdf.js');load('pvo.js');
   set('f_gal',40);run('recalc()');nodes.get('fuel_apply').events.click();
   const S=g.PVO.build(),T=run('TRIP');
   assert(S,'con ruta y datos completos hay bitácora');
@@ -468,12 +501,41 @@ for(const id of ['chart','to_fig','ld_fig','to_out','ld_out','fuel_out','fuel_ve
   assert(S.boxes.find(b=>b[0]==='Datos del cálculo')[1].some(([k,v])=>k==='Viento'&&/Open-Meteo/.test(v)));assert(S.notes.some(n=>/Open-Meteo\.com \(CC BY 4\.0\)/.test(n)),'atribución de Open-Meteo');
   assert(S.notes.some(n=>/no sustituye al POH/.test(n)));
   const txt=g.PVO.asText(S);assert(/BITÁCORA DE NAVEGACIÓN/.test(txt)&&/1\. SCTB → SCRG/.test(txt)&&!/NaN|undefined/.test(txt));
+  // PDF propio (sirve en cualquier dispositivo, también donde window.print no hace nada)
+  {
+    const P=g.PVOPDF,pdfOf=s=>Buffer.from(P.make(s)).toString('latin1');
+    const pdf=pdfOf(S);
+    assert(pdf.startsWith('%PDF-1.4')&&pdf.trimEnd().endsWith('%%EOF'),'es un PDF');
+    const pages=+/\/Count (\d+)/.exec(pdf)[1];assert.equal(pages,2,'hoja de navegación y hoja de resumen');
+    const okXref=p=>{const xr=+/startxref\n(\d+)/.exec(p)[1];assert.equal(p.slice(xr,xr+4),'xref');const offs=[...p.slice(xr).matchAll(/(\d{10}) 00000 n /g)].map(m=>+m[1]);assert(offs.length>5);offs.forEach((o,i)=>assert(p.slice(o).startsWith((i+1)+' 0 obj'),'objeto '+(i+1)+' fuera de lugar'))};
+    okXref(pdf);
+    assert(!/NaN|undefined/.test(pdf),'sin valores rotos en el PDF');
+    for(const t of ['PLAN DE VUELO OPERACIONAL','SCTB','SCRG','SCSE','148\xb0','024\xb0','Open-Meteo'])assert(pdf.includes(t),'el PDF lleva «'+t+'»');
+    assert([...pdf].every(c=>c.charCodeAt(0)<256),'solo caracteres de una fuente estándar');
+    assert.equal(P._clean('SCEL → SCTB ✔ ⚠ −5 “a”'),'SCEL > SCTB OK (!) -5 "a"','lo que no existe en la fuente se reemplaza');
+    near(P._tw('Hola',10,false),20.56,1e-9,'ancho de Helvetica');assert(P._tw('Hola',10,true)>P._tw('Hola',10,false));
+    assert.deepEqual([...P._wrap('uno dos tres cuatro',45,10,false)],['uno dos','tres','cuatro'],'parte líneas por ancho');
+    // con muchos tramos la tabla sigue en otra hoja y el archivo sigue siendo válido
+    const S2=Object.assign({},S,{rows:Array.from({length:30},(_,i)=>S.rows[1+i%2])}),pdf2=pdfOf(S2);
+    assert(+/\/Count (\d+)/.exec(pdf2)[1]>=4,'30 tramos no caben en una hoja');okXref(pdf2);
+    // sello de borrador y nombre del archivo
+    assert(pdfOf(Object.assign({},S,{stamp:{bad:false,text:'BORRADOR · pendiente: Viento en la ruta'}})).includes('BORRADOR'),'el sello sale en el PDF');
+    assert(/^PVO_SCTB-SCRG-SCSE_\d{4}-\d\d-\d\d\.pdf$/.test(g.PVO.fileName(S)),'nombre del archivo: '+g.PVO.fileName(S));
+  }
   // con poco combustible la bitácora lo dice
   set('f_gal',20);run('recalc()');assert(g.PVO.build().boxes.find(b=>b[0]==='Combustible')[1].some(([k,v])=>/⚠ NO ALCANZA/.test(v)));
   // sin ruta, o con error de cálculo, no hay bitácora
   ROUTE.pts=[];run('recalc()');assert.equal(g.PVO.build(),null);
   ROUTE.pts=[SCTB,SCRG,SCSE];set('f_gal',40);WIND.fn=()=>({dir:285,spd:200});run('recalc()');assert.equal(g.PVO.build(),null,'viento imposible: sin bitácora');
   WIND.fn=()=>null;run('recalc()');
+  // sin el peso de los pasajeros o sin el combustible ingresados no hay bitácora, y la revisión dice qué falta
+  const it=k=>g.PVO.review().items.find(x=>x.k===k);
+  assert(g.PVO.build()!==null,'con todo ingresado sí hay bitácora');
+  set('w_front','');run('recalc()');assert.equal(g.PVO.build(),null,'sin el peso de los pasajeros no hay bitácora');
+  assert.equal(it('Peso y balance').st,'bad');assert(/Falta ingresar el peso de los pasajeros/.test(it('Peso y balance').txt));
+  set('w_front',340);set('f_gal','');run('recalc()');assert.equal(g.PVO.build(),null,'sin combustible no hay bitácora');
+  assert.equal(it('Combustible').st,'bad');assert(/Falta ingresar el combustible cargado/.test(it('Combustible').txt));assert(/Falta ingresar el combustible cargado/.test(it('Peso y balance').txt));
+  set('f_gal',40);run('recalc()');assert(g.PVO.build()!==null);
 }
 
 
@@ -518,7 +580,8 @@ for(const id of ['chart','to_fig','ld_fig','to_out','ld_out','fuel_out','fuel_ve
 
   // 5) el peso vacío del ejemplo del POH no es el de una matrícula
   pick('c172s');run('recalc()');assert.equal(run('emptyIsExample()'),true,'al elegir el modelo el peso vacío es el ejemplo del POH');
-  assert.equal(pill('st_wb').txt,'Peso ejemplo');assert.equal(pill('st_wb').cls,'warn');assert.equal(g.APP.emptyIsExample(),true);
+  assert.equal(pill('st_wb').txt,'Dentro de límites');assert.equal(pill('st_wb').cls,'ok','el peso vacío de ejemplo ya no pinta la píldora de aviso');assert.equal(g.APP.emptyIsExample(),true);
+  assert.equal(text('plane_sum').includes('ejemplo'),false);assert.equal(nodes.get('plane_sum').className,'','el resumen de «Tu avión» no avisa');assert.equal(nodes.get('empty_note').hidden,false,'la nota discreta queda dentro de «Tu avión»');
   set('w_empty',+nodes.get('w_empty').value+5/run('wf'));run('recalc()');assert.equal(run('emptyIsExample()'),false);assert.equal(pill('st_wb').txt,'Dentro de límites');assert.equal(pill('st_wb').cls,'ok');
 
   // 6) revisión previa y sello BORRADOR en la bitácora
@@ -537,8 +600,10 @@ for(const id of ['chart','to_fig','ld_fig','to_out','ld_out','fuel_out','fuel_ve
   assert.deepEqual([...R().pending.map(i=>i.k)],[],'con todo confirmado no queda nada pendiente');S=g.PVO.build();assert.equal(S.stamp,null);assert(!/BORRADOR/.test(g.PVO.asText(S)));
   assert(!/Supuestos de esta hoja/.test(S.notes.join(' ')));
   g.PVO.render();assert(/Todo revisado/.test(nodes.get('pvo_review').innerHTML)&&!/BORRADOR/.test(nodes.get('pvo_review').innerHTML));
-  // peso vacío de ejemplo: vuelve a ser borrador
-  pick('c172s');confirmCond();assert.equal(by('Avión').st,'warn');assert(g.PVO.build().stamp,'peso vacío del ejemplo => BORRADOR');
+  // peso vacío de ejemplo: un dato informativo (sin «Revisar» ni BORRADOR); la hoja lo deja anotado
+  pick('c172s');confirmCond();assert.equal(by('Avión').st,'info');assert.equal(R().pending.some(i=>i.k==='Avión'),false,'el peso vacío de ejemplo no cuenta como pendiente');
+  S=g.PVO.build();assert.equal(S.stamp,null,'solo el peso vacío de ejemplo no marca BORRADOR');assert(/ejemplo del POH/.test(S.notes.join(' ')),'la hoja anota que el peso vacío es el del POH');
+  doc.body.dataset.view='pvo';g.PVO.render();assert(!/Revisar/.test(nodes.get('pvo_review').innerHTML),'sin botón «Revisar» por el avión');doc.body.dataset.view='';
   // un punto «malo» (no alcanza el combustible) marca el sello como crítico
   set('w_empty',+nodes.get('w_empty').value+5/run('wf'));set('f_gal',20);run('recalc()');S=g.PVO.build();assert(S.stamp&&S.stamp.bad===true,'combustible insuficiente: sello crítico');
   set('f_gal',40);ROUTE.pts=[];WIND.fn=()=>null;doc.body.dataset.view='';run('recalc()');
@@ -572,8 +637,8 @@ for(const id of ['chart','to_fig','ld_fig','to_out','ld_out','fuel_out','fuel_ve
   DEP.forEach((id,i)=>set(id,[270,0,15,1013][i]));ARR.forEach((id,i)=>set(id,[270,0,15,1013][i]));
   ROUTE.pts=[];WIND.fn=()=>null;run('recalc()');
   assert.equal(go('st_fuel'),'ruta|','sin ruta: lleva a armarla');assert.equal(go('st_rwy'),'ruta|');
-  assert.equal(go('st_wb'),'plane|','peso vacío de ejemplo: lleva a «Tu avión»');
-  assert(/peso vacío de ejemplo/.test(text('plane_sum'))&&nodes.get('plane_sum').className==='warn','el resumen de «Tu avión» avisa del ejemplo');
+  assert.equal(go('st_wb'),'carga|wb','el peso y balance siempre lleva a Carga');
+  assert(/vacío \d/.test(text('plane_sum'))&&nodes.get('plane_sum').className==='','el resumen de «Tu avión» muestra el peso vacío sin avisos');
   ROUTE.pts=[SCTB,SCRG,SCSE];run('recalc()');
   assert.equal(go('st_fuel'),'viento|','sin viento: lleva a definirlo');assert.equal(go('st_rwy'),'pista|','condiciones sin confirmar: lleva a confirmarlas');
   WIND.fn=()=>({dir:0,spd:0});run('recalc()');assert.equal(go('st_fuel'),'carga|');

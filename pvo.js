@@ -19,12 +19,13 @@
     if (pts.length < 2) add('Ruta', 'bad', 'Falta crear la ruta con origen y destino.', 'ruta');
     else add('Ruta', 'ok', pts.map((p, i) => A.ptLabel(p, i)).join(' → ') + (T && T.pl ? ` · ${nf(T.pl.nm)} NM` : ''), 'ruta');
     const ex = A.emptyIsExample();
-    add('Avión', ex ? 'warn' : 'ok', ex ? `${M.nombre}: el peso vacío y el brazo son el ejemplo del POH, no los de tu matrícula.` : `${M.nombre}, con el peso vacío que ingresaste.`, 'plane');
+    add('Avión', ex ? 'info' : 'ok', ex ? `${M.nombre}, con el peso vacío y el brazo del ejemplo del POH. Si tienes los de tu matrícula, ingrésalos en «Tu avión».` : `${M.nombre}, con el peso vacío que ingresaste.`, 'plane');
     const wb = SUM.wb;
-    add('Peso y balance', !wb ? 'bad' : wb.ok ? 'ok' : 'bad', !wb ? 'Hay datos incompletos o fuera de rango.' : wb.ok ? `Dentro de límites, ${A.dW(wb.margin)} bajo el MTOW.` : 'Fuera de límites: revísalo.', 'carga');
+    add('Peso y balance', !wb ? 'bad' : wb.ok ? 'ok' : 'bad', !wb ? (A.missing().length ? 'Falta ingresar ' + A.missing().join(' y ') + '.' : 'Hay datos incompletos o fuera de rango.') : wb.ok ? `Dentro de límites, ${A.dW(wb.margin)} bajo el MTOW.` : 'Fuera de límites: revísalo.', 'carga');
     if (!T || T.none) add('Combustible', 'bad', 'Sin ruta no hay cálculo.', 'ruta');
     else if (T.err) add('Combustible', 'bad', 'No se puede calcular: ' + T.err, 'carga');
     else if (T.over) add('Combustible', 'bad', 'No llegas sin escala con los tanques llenos.', 'carga');
+    else if (!T.entered) add('Combustible', 'bad', 'Falta ingresar el combustible cargado.', 'carga');
     else if (T.short) add('Combustible', 'bad', `No alcanza: faltan ${A.dF(T.total - T.have)}.`, 'carga');
     else add('Combustible', T.wind === 'ok' ? 'ok' : 'warn', `Alcanza: aterrizas con ${A.dF(Math.max(0, T.landGal))}${T.wind === 'ok' ? '' : ' (provisorio: el viento no está definido)'}.`, 'carga');
     if (T && T.wind) add('Viento en la ruta', T.wind === 'ok' ? 'ok' : 'warn',
@@ -61,7 +62,7 @@
 
   function build() {
     const A = APP(), T = A.trip();
-    if (!T || T.none || T.err || !T.pl) return null;
+    if (!T || T.none || T.err || !T.pl || A.missing().length) return null;
     const { pl, prm, pts } = T, AD = window.AD, V = window.VIAJE, etd = V.etdMs(), M = A.model();
     const fm = g => A.dF(g), hm = mins => A.hm(mins / 60);
     const reg = ($('pl_reg').value || '').trim().toUpperCase(), pilot = ($('pl_pilot').value || '').trim();
@@ -151,6 +152,7 @@
     }
 
     const notes = [...T.notes];
+    if (A.emptyIsExample()) notes.push('Peso y balance con el peso vacío y el brazo del ejemplo del POH, no los de la matrícula.');
     notes.push('Horas locales. Viento: dirección verdadera de donde sopla; WCA positivo = corrección a la derecha. Rumbo compás y los tiempos y combustibles reales se anotan en vuelo.');
     notes.push('Hoja de apoyo a la planificación: no sustituye al POH/AFM, al AIP, al NOTAM ni a la información meteorológica oficial (METAR/TAF/DMC). El piloto al mando decide.');
     if (/Open-Meteo/.test(V.provenance())) notes.push('Datos de viento: Open-Meteo.com (CC BY 4.0), pronóstico de modelo numérico, referencial.');
@@ -161,7 +163,7 @@
   }
 
   // ---------- pantalla ----------
-  const MIN_FILAS = 10;                                             // la hoja impresa deja filas en blanco hasta completar este número
+  const MIN_FILAS = 9;                                              // la hoja impresa deja filas en blanco hasta completar este número (caben en una página carta o A4)
   function paint(S) {
     const sheet = $('pvo_sheet'); sheet.replaceChildren();
     if (S.stamp) sheet.append(mk('div', S.stamp.text, 'pv-stamp' + (S.stamp.bad ? ' bad' : '')));
@@ -192,7 +194,7 @@
       th('FRECUENCIA', 'MHz', 1, 2), th('DISTANCIA REMANENTE', 'NM', 1, 2), th('GS ACTUAL', 'kt', 1, 2), th('TIEMPO ACTUAL DEL TRAMO (ATE)', '', 1, 2), th('HORA ACTUAL DE ARRIBO (ATA)', '', 1, 2), th('COMBUSTIBLE USADO EN EL TRAMO', '', 1, 2), th('COMBUSTIBLE ACTUAL DE ARRIBO', '', 1, 2));
     h3.append(th('VARIACIÓN MAGNÉTICA'), th('VELOCIDAD VIENTO'), th('ALTITUD DE DENSIDAD'));
     const hd = mk('thead'); hd.append(h1, h2, h3); nav.append(hd);
-    const bd = mk('tbody');
+    const grp = rs => { const tb = mk('tbody', null, 'pv-grp'); tb.append(...rs); nav.append(tb); };       // cada tramo (sus dos líneas) en su propio grupo: no se parte entre páginas
     const td = (v, cls, r) => { const e = mk('td', v == null ? '' : v, cls || ''); if (r > 1) e.setAttribute('rowspan', r); return e; };
     const tdName = r => { const e = td(r.name, 'l', 2); if (r.sub) e.append(mk('small', r.sub)); return e; };
     const pair = r => {
@@ -203,9 +205,8 @@
       b.append(td(r.vm), td(r.wspd), td(r.da), td(r.freq), td(r.rem), td(''), td(''), td(''), td(''), td(''));
       return [a, b];
     };
-    S.rows.forEach(r => bd.append(...pair(r)));
-    for (let i = S.rows.length; i < MIN_FILAS; i++) { const [a, b] = pair({ kind: 'pad' }); a.className += ' pv-pad'; b.className += ' pv-pad'; bd.append(a, b); }
-    nav.append(bd);
+    S.rows.forEach(r => grp(pair(r)));
+    for (let i = S.rows.length; i < MIN_FILAS; i++) { const [a, b] = pair({ kind: 'pad' }); a.className += ' pv-pad'; b.className += ' pv-pad'; grp([a, b]); }
     const p1 = mk('div', null, 'pv-page'); p1.append(top, nav);
     const scroll = mk('div', null, 'pv-scroll'); scroll.append(p1);
     sheet.append(scroll);
@@ -261,17 +262,48 @@
     paintReview();
     const S = build(), none = !S;
     $('pvo_none').hidden = !none; $('pvo_body').hidden = none;
-    if (none) { const T = APP().trip(); $('pvo_none').textContent = T && T.err ? 'No se puede generar la bitácora: ' + T.err : 'Crea una ruta con al menos dos puntos (paso 1) y revisa que los datos estén completos para generar la bitácora.'; lastText = ''; return; }
+    if (none) { const T = APP().trip(), mi = APP().missing(); $('pvo_none').textContent = T && T.err ? 'No se puede generar la bitácora: ' + T.err : T && T.pl && mi.length ? 'Ingresa ' + mi.join(' y ') + ' en Avión y carga para generar la bitácora.' : 'Crea una ruta con al menos dos puntos (paso 1) y revisa que los datos estén completos para generar la bitácora.'; lastText = ''; return; }
     paint(S); lastText = asText(S);
   }
   document.addEventListener('c172:calc', render);
   document.addEventListener('c172:tab', e => { if (e.detail === 'pvo') APP().recalc(); });
   ['pl_reg', 'pl_pilot'].forEach(id => $(id).addEventListener('input', render));
-  $('pvo_print').addEventListener('click', () => { render(); window.print(); });
+  // PDF armado por la propia app: sirve en cualquier dispositivo (en el celular se comparte o se guarda; en el computador se descarga)
+  const fileName = S => {
+    const nm = r => String(r.name || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const legs = S.rows.filter(r => r.kind === 'tramo'), d = new Date(S.made), p2 = n => String(n).padStart(2, '0');
+    const ruta = [S.rows[0] && nm(S.rows[0]), ...legs.map(nm)].filter(Boolean).join('-').slice(0, 40);
+    return `PVO${ruta ? '_' + ruta : ''}_${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.pdf`;
+  };
+  async function savePdf() {
+    const st = $('pvo_status'), S = build();
+    if (!S) { st.textContent = 'Todavía no hay hoja para guardar: completa los datos que faltan.'; return; }
+    let bytes, name;
+    try { bytes = window.PVOPDF.make(S); name = fileName(S); }
+    catch (e) { st.textContent = 'No se pudo armar el PDF. Usa «Imprimir» o «Copiar como texto».'; return; }
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    try {
+      const file = new File([blob], name, { type: 'application/pdf' });
+      if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Plan de vuelo operacional' });
+        st.textContent = 'PDF listo: ' + name; return;
+      }
+    } catch (e) { if (e && e.name === 'AbortError') return; }      // el usuario cerró la hoja de compartir
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    st.textContent = 'PDF descargado: ' + name + (S.stamp ? ' (marcado como borrador).' : '.');
+  }
+  $('pvo_pdf').addEventListener('click', savePdf);
+  $('pvo_print').addEventListener('click', () => {
+    render();
+    try { window.print(); } catch (e) { $('pvo_status').textContent = 'Este navegador no permite imprimir desde aquí. Usa «Guardar PDF».'; }
+  });
   $('pvo_copy').addEventListener('click', async () => {
     const st = $('pvo_status');
     try { await navigator.clipboard.writeText(lastText); st.textContent = 'Copiado. Puedes pegarlo en un mensaje o un documento.'; }
-    catch (e) { st.textContent = 'No se pudo copiar automáticamente. Usa «Imprimir o guardar como PDF».'; }
+    catch (e) { st.textContent = 'No se pudo copiar automáticamente. Usa «Guardar PDF».'; }
   });
-  window.PVO = { build, asText, render, review };
+  window.PVO = { build, asText, render, review, fileName };
 })();

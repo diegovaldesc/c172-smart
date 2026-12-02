@@ -62,6 +62,7 @@ const mockFetch = calls => async url => {
   const n = (new URL(url).searchParams.get('latitude').split(',')).length;
   return { ok: true, json: async () => Array.from({ length: n }, () => ({ hourly: hourly(westerly) })) };
 };
+V.RETRY.waitMs = 0;                                                                                  // sin esperas entre reintentos en las pruebas
 (async () => {
   const calls = [], etd = Date.parse('2026-11-26T15:00:00Z');
   const ctx = { pts: [A, B, C], tas: 110, etdMs: etd, paFt: 6000 };
@@ -83,6 +84,31 @@ const mockFetch = calls => async url => {
   // errores de red y respuestas raras
   await assert.rejects(V.fetchPlan(ctx, async () => ({ ok: false, status: 429 })), /429/, 'error HTTP se propaga');
   await assert.rejects(V.fetchPlan(ctx, async () => ({ ok: true, json: async () => ({ error: true, reason: 'x' }) })), /inesperada/, 'respuesta sin datos se rechaza');
+  // solo se piden las horas que se usan: de una hora antes de salir a dos después de llegar (no 4 días)
+  {
+    const us = new URL(calls[0]).searchParams, sp0 = V.samplePoints(ctx.pts, ctx.tas, etd);
+    assert(us.has('start_hour') && us.has('end_hour') && !us.has('past_days') && !us.has('forecast_days'), 'la consulta pide una ventana de horas');
+    const iso = ms => new Date(ms).toISOString().slice(0, 13) + ':00';
+    assert(us.get('start_hour') <= iso(etd - 3600000) && us.get('end_hour') >= iso(sp0.etaMs), 'la ventana cubre la salida y la llegada: ' + us.get('start_hour') + ' – ' + us.get('end_hour'));
+    assert((Date.parse(us.get('end_hour') + ':00Z') - Date.parse(us.get('start_hour') + ':00Z')) / 3600000 <= 8, 'ventana corta para un vuelo de ~1,7 h');
+    assert(V.buildUrl([A, B]).includes('past_days=1&forecast_days=3'), 'sin ventana: de ayer a 3 días');
+    const now = Date.parse('2026-12-02T12:00:00Z');
+    assert(V.inRange(now, now) && V.inRange(now - 23 * 3600000, now) && V.inRange(now + 71 * 3600000, now), 'dentro de «ayer a 3 días»');
+    assert(!V.inRange(now - 25 * 3600000, now) && !V.inRange(now + 73 * 3600000, now), 'fuera de «ayer a 3 días»');
+  }
+  // reintentos: una falla momentánea (red, 5xx, 429) se reintenta; un error de nuestro lado (4xx) no
+  {
+    let k = 0; const flaky = status => async url => { k++; if (k <= 2) return { ok: false, status }; return mockFetch([])(url); };
+    for (const st of [503, 429]) { k = 0; const r = await V.fetchPlan(ctx, flaky(st)); assert(k === 3 && r.legs.length === 2 && !r.legs[0].err, 'se recupera tras 2 fallos ' + st + ' (intentos: ' + k + ')'); }
+    k = 0; const r2 = await V.fetchPlan(ctx, async url => { k++; if (k === 1) throw new TypeError('Failed to fetch'); return mockFetch([])(url); }); assert(k === 2 && !r2.legs[0].err, 'se recupera tras una red caída');
+    k = 0; await assert.rejects(V.fetchPlan(ctx, async () => { k++; return { ok: false, status: 400 }; }), e => e.status === 400 && /400/.test(e.message), 'un 400 se informa con su código'); assert.strictEqual(k, 1, 'un 400 no se reintenta');
+    k = 0; await assert.rejects(V.fetchPlan(ctx, async () => { k++; return { ok: false, status: 503 }; }), e => e.status === 503); assert.strictEqual(k, V.RETRY.tries, 'tras agotar los intentos se rinde con el último error');
+    let retries = []; V.RETRY.onRetry = n => retries.push(n); k = 0; await V.fetchPlan(ctx, flaky(503)); assert.deepStrictEqual(retries, [1, 2], 'avisa cada reintento'); V.RETRY.onRetry = null;
+    // una consulta que nunca responde se corta por tiempo (no deja la pantalla esperando) y se marca como tal
+    const keep = V.RETRY.timeoutMs, keepT = V.RETRY.tries; V.RETRY.timeoutMs = 25; V.RETRY.tries = 2; k = 0;
+    await assert.rejects(V.fetchPlan(ctx, (url, o) => { k++; return new Promise((_, rej) => o.signal.addEventListener('abort', () => rej(new Error('aborted')))); }), e => e.timeout === true, 'sin respuesta: error por tiempo agotado'); assert.strictEqual(k, 2, 'el tiempo agotado también se reintenta');
+    V.RETRY.timeoutMs = keep; V.RETRY.tries = keepT;
+  }
   // por debajo del nivel más bajo: se avisa
   const low = await V.fetchPlan({ ...ctx, paFt: 500 }, async url => ({ ok: true, json: async () => Array.from({ length: new URL(url).searchParams.get('latitude').split(',').length }, () => ({ hourly: hourly(westerly, 1000) })) }));
   assert(low.legs.every(l => l.clamp === 'low' || l.clamp === null), 'clamp bajo coherente');

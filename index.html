@@ -110,12 +110,14 @@
         </div>
         <div id="rt_list" class="adlist rt-list" role="listbox" aria-label="Resultados de la búsqueda" hidden></div>
         </div>
+      <div id="rt_cross" class="rt-cross" aria-hidden="true"><svg viewBox="0 0 56 56" focusable="false"><path class="xh" d="M28 14V23M28 33V42M14 28H23M33 28H42"/><path class="xc" d="M28 14V23M28 33V42M14 28H23M33 28H42"/></svg></div>
+      <button type="button" id="rt_aim" class="rt-aim" hidden><span class="rt-aim-tx"><b id="rt_aim_t"></b><small id="rt_aim_s"></small></span><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
       <div class="rt-tools" role="group" aria-label="Controles del mapa">
         <button type="button" id="rt_layers_btn" class="rt-rb" aria-haspopup="dialog" aria-label="Capas del mapa"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg><span>Capas</span></button>
         <button type="button" id="rt_fit" class="rt-rb" aria-label="Ver toda la ruta"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg><span>Ruta</span></button>
         <button type="button" id="rt_info" class="rt-rb" data-go="info" aria-label="Información: aeródromos, espacios aéreos y datos del avión"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Info</span></button>
       </div>
-      <button type="button" id="rt_add" class="rt-fab main rt-addfab" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Añadir waypoint</span></button>
+      <button type="button" id="rt_add" class="rt-fab main rt-addfab" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Crear waypoint</span></button>
       <div id="rt_banner" class="rt-banner" hidden></div>
       <div id="rt_toast" class="rt-toast" role="status" aria-live="polite" hidden></div>
     </div>
@@ -300,7 +302,7 @@
           <label>Peso vacío (<span class="uw">lb</span>)<input id="w_empty" type="number" value="1642"></label>
           <label>Brazo (in)<input id="a_empty" type="number" step="0.01" value="38.12"></label>
         </div>
-        <p class="msg warn" id="empty_note"></p>
+        <p class="hint" id="empty_note"></p>
         <div class="only-vuelo">
         <h3 class="sub">Cómo rinde tu avión</h3>
         <label>Datos de ascenso y crucero
@@ -328,12 +330,23 @@
     </div>
   </details>
   <div id="carga" class="blk">
-    <div id="fuel_verdict" class="only-vuelo"></div>
-    <div id="fuel_ans" class="answers only-vuelo" aria-live="polite"></div>
-    <div class="card">
+    <div class="card" id="carga_peso">
+      <h2>Pasajeros y equipaje</h2>
+      <table class="grid">
+        <thead><tr><th>Estación</th><th>Peso (<span class="uw">lb</span>)</th><th>Brazo (in)</th><th>Máx.</th></tr></thead>
+        <tbody>
+          <tr><td>Asientos delanteros</td><td><input id="w_front" type="number" placeholder="Ingresa"></td><td id="d_front"></td><td></td></tr>
+          <tr><td>Asientos traseros</td><td><input id="w_rear" type="number" placeholder="0"></td><td id="d_rear"></td><td></td></tr>
+          <tr><td>Equipaje zona A</td><td><input id="w_bagA" type="number" placeholder="0"></td><td id="d_bagA"></td><td id="m_bagA"></td></tr>
+          <tr><td>Equipaje zona B</td><td><input id="w_bagB" type="number" placeholder="0"></td><td id="d_bagB"></td><td id="m_bagB"></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card" id="carga_fuel">
       <h2>Combustible</h2>
       <div class="form">
-        <label>Combustible cargado (<span class="uf">gal</span>)<input id="f_gal" type="number" step="0.1" value="40"></label>
+        <label>Combustible cargado (<span class="uf">gal</span>)<input id="f_gal" type="number" step="0.1" placeholder="Ingresa"></label>
         <label class="span2 only-vuelo">Reserva
           <select id="r_res">
             <option value="30">30 min (VFR día)</option>
@@ -362,26 +375,16 @@
         <div class="adlist" id="alt2_list" role="listbox" aria-label="Resultados del segundo alterno"></div>
         <p class="pk-info" id="alt2_info"></p>
       </div>
-      <div class="only-vuelo">
-      <button id="fuel_apply" class="primary" type="button">Cargar el combustible necesario</button>
-      <h3 class="sub" id="fuel_sub" hidden>Desglose del combustible</h3>
-      <div class="phwrap"><table id="fuel_phases" class="grid phases"></table></div>
-      <div id="fuel_out" class="kpis"></div>
-      <details class="why"><summary>Por tramo, con el viento de cada uno</summary><div class="phwrap"><table id="fuel_tbl" class="grid phases"></table></div></details>
-      </div>
+      <button id="fuel_apply" class="primary only-vuelo" type="button">Cargar el combustible necesario</button>
     </div>
 
-    <div class="card">
-      <h2>Pasajeros y equipaje</h2>
-      <table class="grid">
-        <thead><tr><th>Estación</th><th>Peso (<span class="uw">lb</span>)</th><th>Brazo (in)</th><th>Máx.</th></tr></thead>
-        <tbody>
-          <tr><td>Asientos delanteros</td><td><input id="w_front" type="number" value="340"></td><td id="d_front"></td><td></td></tr>
-          <tr><td>Asientos traseros</td><td><input id="w_rear" type="number" value="0"></td><td id="d_rear"></td><td></td></tr>
-          <tr><td>Equipaje zona A</td><td><input id="w_bagA" type="number" value="0"></td><td id="d_bagA"></td><td id="m_bagA"></td></tr>
-          <tr><td>Equipaje zona B</td><td><input id="w_bagB" type="number" value="0"></td><td id="d_bagB"></td><td id="m_bagB"></td></tr>
-        </tbody>
-      </table>
+    <div id="fuel_verdict" class="only-vuelo"></div>
+    <div id="fuel_ans" class="answers only-vuelo" aria-live="polite"></div>
+    <div class="card only-vuelo" id="fuel_card" hidden>
+      <h2 id="fuel_sub" hidden>Desglose del combustible</h2>
+      <div class="phwrap"><table id="fuel_phases" class="grid phases"></table></div>
+      <div id="fuel_out" class="kpis"></div>
+      <details class="why" id="fuel_why"><summary>Por tramo, con el viento de cada uno</summary><div class="phwrap"><table id="fuel_tbl" class="grid phases"></table></div></details>
     </div>
 
     <div class="card">
@@ -449,7 +452,8 @@
       </div>
       <p class="hint">Estos datos quedan solo en este dispositivo.</p>
       <div class="rt-btns">
-        <button type="button" class="primary" id="pvo_print">Imprimir o guardar como PDF</button>
+        <button type="button" class="primary" id="pvo_pdf">Guardar PDF</button>
+        <button type="button" class="secondary" id="pvo_print">Imprimir</button>
         <button type="button" class="secondary" id="pvo_copy">Copiar como texto</button>
       </div>
       <p class="hint" id="pvo_status"></p>
@@ -532,6 +536,7 @@
 <script src="mapa.js"></script>
 <script src="mapa-ui.js"></script>
 <script src="viaje.js"></script>
+<script src="pvopdf.js"></script>
 <script src="pvo.js"></script>
 <script src="inicio.js"></script>
 <script src="calculadoras.js"></script>

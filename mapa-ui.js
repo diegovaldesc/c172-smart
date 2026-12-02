@@ -52,6 +52,7 @@
   }
   function renderBanner() {
     const b = $('rt_banner'), mv = M.moving(), f = M.focus();
+    plan.classList.toggle('is-moving', mv != null);
     b.replaceChildren();
     if (mv != null) {
       const p = M.route()[mv];
@@ -977,7 +978,7 @@
 
   // ---------- conexión con el mapa y botones ----------
   const onMap = (name, fn) => document.addEventListener('c172:' + name, e => { if (document.body.dataset.view === 'ruta') fn(e.detail); });
-  onMap('maptap', d => { if (sheetKind === 'layers') { closeSheet(); return; } if (sheetKind && !FREE.includes(sheetKind)) return; closeList(); openAdd(cand.map(d.lat, d.lon)); });
+  onMap('maptap', () => { if (sheetKind === 'layers') closeSheet(); });          // un toque en el fondo no crea puntos: se apunta con la mira
   const guard = fn => d => { if (sheetKind && !FREE.includes(sheetKind)) return; closeList(); fn(d); };
   onMap('mapad', guard(d => openAdd(cand.ad(d.ad))));
   onMap('maplib', guard(d => openAdd(cand.lib(d.w))));
@@ -986,6 +987,13 @@
   onMap('mapproc', guard(d => openProc(d.proc)));
   onMap('maprv', guard(d => openRv(d.r)));
   onMap('mapref', guard(d => openAdd(cand.ref(d.id, d.ref))));
+  // La mira: lo que queda bajo ella se nombra en una etiqueta; tocarla abre su ficha
+  document.addEventListener('c172:aim', e => {
+    const p = e.detail && e.detail.pick, a = $('rt_aim');
+    $('rt_cross').classList.toggle('on', !!p); a.hidden = !p;
+    if (p) { $('rt_aim_t').textContent = p.title; $('rt_aim_s').textContent = p.sub; }
+  });
+  $('rt_aim').addEventListener('click', () => M.goAim());
   document.addEventListener('c172:mapsel', e => { const i = e.detail.i; if (sheetKind && sheetKind !== 'layers') return; closeSheet(true); if (panel !== 'open' && isMobile()) { showPane('pts'); setPanel('open'); } else showPane('pts'); void i; });
   document.addEventListener('c172:select', e => { if (pend != null && e.detail && e.detail.sel !== pend) pend = null; if (pane === 'pts') renderPoints(); renderHead(); });
   document.addEventListener('c172:route', () => renderAll());
@@ -1000,7 +1008,11 @@
   $('rt_clear').addEventListener('click', () => M.ops.clear());
   $('rt_fit').addEventListener('click', () => { if (M.route().length) M.fit(); else if (M.map()) M.map().setView([-33.45, -70.65], 10); });
   $('rt_layers_btn').addEventListener('click', () => { if (sheetKind === 'layers') closeSheet(); else openLayers(); });
-  $('rt_add').addEventListener('click', () => { if (needStart()) openStart(); else openCoords(); });
+  $('rt_add').addEventListener('click', () => {                    // «Crear waypoint»: el punto se crea donde está la mira
+    if (needStart()) { openStart(); return; }
+    const c = M.cross(); if (!c) return;
+    closeList(); openAdd(cand.map(c.lat, c.lon));
+  });
   $('rt_startbtn').addEventListener('click', () => openStart());
   document.addEventListener('c172:alt', () => { if (pane === 'pts') renderEnds(); });
   document.addEventListener('c172:tab', e => { if (e.detail === 'ruta') maybeAutoStart(); });
