@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-view="ruta">
+<body data-view="inicio" data-mode="">
 
 <!-- Iconos reutilizables -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -38,11 +38,14 @@
   <symbol id="i-ul" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 4v16M7 20h10M4 7.500h16"/><path d="M4 7.500l-2.500 6a3 3 0 0 0 5 0zM20 7.500l-2.500 6a3 3 0 0 0 5 0z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
 </svg>
 
 <div id="topbar">
   <div class="tb-in">
-    <button class="brand" type="button" data-go="ruta" aria-label="Ir al primer paso">
+    <button class="brand" type="button" data-go="inicio" aria-label="Ir al inicio">
       <svg class="ic" aria-hidden="true"><use href="#i-plane"/></svg><span>C172 <b>Smart</b></span>
     </button>
     <button id="chip" class="chip" type="button" data-go="ruta" title="Ver la ruta">Sin ruta</button>
@@ -64,8 +67,35 @@
 <main>
 <div id="validation" class="msg bad validation" role="status" hidden></div>
 
+<!-- ============ INICIO ============ -->
+<section id="inicio" class="tab active">
+  <div class="home-hero"><svg class="ic" aria-hidden="true"><use href="#i-plane"/></svg><h1>C172 <b>Smart</b></h1></div>
+  <div class="home-grid">
+    <button type="button" class="home-card" id="home_trip" data-start="vuelo">
+      <i class="hc-ic"><svg class="ic" aria-hidden="true"><use href="#i-plane"/></svg></i>
+      <span class="hc-tx"><b id="home_trip_t">Planificar un vuelo</b><small id="home_trip_s" data-def="Ruta, viento, combustible, peso y bitácora">Ruta, viento, combustible, peso y bitácora</small></span>
+      <svg class="ic hc-go" aria-hidden="true"><use href="#i-next"/></svg>
+    </button>
+    <button type="button" class="home-card" data-start="pb">
+      <i class="hc-ic"><svg class="ic" aria-hidden="true"><use href="#i-scale"/></svg></i>
+      <span class="hc-tx"><b>Peso y balance</b><small>Peso y centro de gravedad</small></span>
+      <svg class="ic hc-go" aria-hidden="true"><use href="#i-next"/></svg>
+    </button>
+  </div>
+  <div id="home_calcs" hidden>
+    <h2 class="home-h">Calculadoras</h2>
+    <div class="home-grid" id="home_calc_list"></div>
+  </div>
+</section>
+
+<!-- ============ CALCULADORA (se llena desde inicio.js) ============ -->
+<section id="calc" class="tab">
+  <div class="pagehead"><button type="button" class="backbtn" data-go="inicio"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Inicio</button><h1 id="calc_title"></h1></div>
+  <div id="calc_body"></div>
+</section>
+
 <!-- ============ 1 · RUTA ============ -->
-<section id="ruta" class="tab active">
+<section id="ruta" class="tab">
   <h1 class="sr"><i class="stepno">1</i>Tu ruta</h1>
   <div id="rt_plan" class="rt-plan" data-panel="peek">
     <div class="rt-mapcol">
@@ -253,7 +283,8 @@
 
 <!-- ============ 3 · AVIÓN Y CARGA ============ -->
 <section id="avion" class="tab">
-  <div class="pagehead"><h1><i class="stepno">3</i>Avión y carga</h1></div>
+  <div class="pagehead only-vuelo"><h1><i class="stepno">3</i>Avión y carga</h1></div>
+  <div class="pagehead only-pb"><button type="button" class="backbtn" data-go="inicio"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Inicio</button><h1>Peso y balance</h1></div>
   <details id="plane" class="plane-d">
     <summary class="plane-sum"><svg class="ic" aria-hidden="true"><use href="#i-plane"/></svg><b>Tu avión</b><span id="plane_sum"></span></summary>
     <div class="plane-body">
@@ -268,6 +299,7 @@
           <label>Brazo (in)<input id="a_empty" type="number" step="0.01" value="38.12"></label>
         </div>
         <p class="msg warn" id="empty_note"></p>
+        <div class="only-vuelo">
         <h3 class="sub">Cómo rinde tu avión</h3>
         <label>Datos de ascenso y crucero
           <select id="r_mode">
@@ -289,17 +321,18 @@
           <label>Consumo de crucero (<span class="uf">gal</span>/h)<input id="r_burn" type="number" step="0.1" value="8.5"></label>
           <label>Combustible de ascenso (<span class="uf">gal</span>)<input id="r_climb" type="number" step="0.1" value="1.5"></label>
         </div>
+        </div>
       </div>
     </div>
   </details>
   <div id="carga" class="blk">
-    <div id="fuel_verdict"></div>
-    <div id="fuel_ans" class="answers" aria-live="polite"></div>
+    <div id="fuel_verdict" class="only-vuelo"></div>
+    <div id="fuel_ans" class="answers only-vuelo" aria-live="polite"></div>
     <div class="card">
       <h2>Combustible</h2>
       <div class="form">
         <label>Combustible cargado (<span class="uf">gal</span>)<input id="f_gal" type="number" step="0.1" value="40"></label>
-        <label class="span2">Reserva
+        <label class="span2 only-vuelo">Reserva
           <select id="r_res">
             <option value="30">30 min (VFR día)</option>
             <option value="45">45 min (VFR noche)</option>
@@ -307,7 +340,7 @@
           </select></label>
         <label>Rodaje + despegue (<span class="uf">gal</span>)<input id="r_taxi" type="number" step="0.1" value="1.4"></label>
       </div>
-      <div class="picker alt">
+      <div class="picker alt only-vuelo">
         <label for="alt_q">Aeródromo alterno (opcional)</label>
         <div class="pk-in">
           <input id="alt_q" data-nosave type="search" placeholder="Código o nombre (ej. SCEL)" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -317,7 +350,7 @@
         <div class="adlist" id="alt_list" role="listbox" aria-label="Resultados de alterno"></div>
         <p class="pk-info" id="alt_info"></p>
       </div>
-      <div class="picker alt" id="alt2_wrap" hidden>
+      <div class="picker alt only-vuelo" id="alt2_wrap" hidden>
         <label for="alt2_q">Segundo alterno (opcional)</label>
         <div class="pk-in">
           <input id="alt2_q" data-nosave type="search" placeholder="Código o nombre (ej. SCSN)" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -327,11 +360,13 @@
         <div class="adlist" id="alt2_list" role="listbox" aria-label="Resultados del segundo alterno"></div>
         <p class="pk-info" id="alt2_info"></p>
       </div>
+      <div class="only-vuelo">
       <button id="fuel_apply" class="primary" type="button">Cargar el combustible necesario</button>
       <h3 class="sub" id="fuel_sub" hidden>Desglose del combustible</h3>
       <div class="phwrap"><table id="fuel_phases" class="grid phases"></table></div>
       <div id="fuel_out" class="kpis"></div>
       <details class="why"><summary>Por tramo, con el viento de cada uno</summary><div class="phwrap"><table id="fuel_tbl" class="grid phases"></table></div></details>
+      </div>
     </div>
 
     <div class="card">
@@ -359,7 +394,7 @@
       </details>
     </div>
   </div>
-  <div id="perf" class="blk">
+  <div id="perf" class="blk only-vuelo">
     <h2 class="blkh">Despegue y aterrizaje</h2>
       <div class="card margincard">
         <label>Margen de seguridad sobre la pista
@@ -395,7 +430,7 @@
     </div>
     <p class="hint">Interpolado de las tablas del POH, sin extrapolar. «Mojado» y el margen son estimaciones propias, no valores del POH.</p>
   </div>
-  <button class="primary next" type="button" data-go="pvo">Siguiente: resumen y PVO <span aria-hidden="true">→</span></button>
+  <button class="primary next only-vuelo" type="button" data-go="pvo">Siguiente: resumen y PVO <span aria-hidden="true">→</span></button>
 </section>
 
 <!-- ============ 4 · RESUMEN Y PVO ============ -->
@@ -478,7 +513,8 @@
 </main>
 
 <nav id="tabs" aria-label="Pasos del vuelo">
-  <button type="button" data-tab="ruta" class="active" aria-current="page"><i class="no">1</i><span>Ruta</span></button>
+  <button type="button" data-tab="inicio" class="tab-home"><i class="no"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg></i><span>Inicio</span></button>
+  <button type="button" data-tab="ruta"><i class="no">1</i><span>Ruta</span></button>
   <button type="button" data-tab="cond"><i class="no">2</i><span>Condiciones</span></button>
   <button type="button" data-tab="avion"><i class="no">3</i><span>Avión y carga</span></button>
   <button type="button" data-tab="pvo"><i class="no">4</i><span>Resumen</span></button>
@@ -495,5 +531,6 @@
 <script src="mapa-ui.js"></script>
 <script src="viaje.js"></script>
 <script src="pvo.js"></script>
+<script src="inicio.js"></script>
 </body>
 </html>

@@ -546,11 +546,11 @@ for(const id of ['chart','to_fig','ld_fig','to_out','ld_out','fuel_out','fuel_ve
 {
   // 1) la página tiene 4 pasos + información; todo destino (data-go) cae dentro de uno de ellos
   const secs=[...html.matchAll(/<section id="([^"]+)" class="tab[^"]*">/g)].map(m=>({id:m[1],start:m.index,end:html.indexOf('</section>',m.index)}));
-  assert.deepEqual(secs.map(s=>s.id),['ruta','cond','avion','pvo','info'],'cuatro pasos y la vista de información');
-  assert.deepEqual([...html.matchAll(/<button type="button" data-tab="([^"]+)"/g)].map(m=>m[1]),['ruta','cond','avion','pvo'],'la barra de abajo tiene 4 pasos');
+  assert.deepEqual(secs.map(s=>s.id),['inicio','calc','ruta','cond','avion','pvo','info'],'inicio, calculadoras, cuatro pasos y la vista de información');
+  assert.deepEqual([...html.matchAll(/<button type="button" data-tab="([^"]+)"/g)].map(m=>m[1]),['inicio','ruta','cond','avion','pvo'],'la barra de abajo: inicio y 4 pasos');
   assert.deepEqual([...html.matchAll(/<i class="stepno">(\d)<\/i>([^<]+)/g)].map(m=>m[1]+' '+m[2]),['1 Tu ruta','2 Condiciones','3 Avión y carga','4 Resumen'],'títulos numerados 1 a 4');
   const stepOf=id=>{const i=html.indexOf('id="'+id+'"');assert(i>0,'no existe #'+id);const s=secs.find(s=>i>s.start&&i<s.end);assert(s,'#'+id+' no está dentro de un paso');return s.id};
-  const MAP={ruta:'ruta',cond:'cond',viento:'cond',pista:'cond',avion:'avion',plane:'avion',carga:'avion',perf:'avion',pvo:'pvo',info:'info'};
+  const MAP={inicio:'inicio',calc:'calc',ruta:'ruta',cond:'cond',viento:'cond',pista:'cond',avion:'avion',plane:'avion',carga:'avion',perf:'avion',pvo:'pvo',info:'info'};
   for(const [id,step] of Object.entries(MAP))assert.equal(stepOf(id),step,'#'+id+' pertenece al paso '+step);
   const used=new Set([...html.matchAll(/data-go="([^"]+)"/g)].map(m=>m[1]));
   for(const f of ['app.js','pvo.js','viaje.js','mapa.js','aerodromos.js']){
@@ -642,5 +642,22 @@ const AD=JSON.parse(fs.readFileSync(__dirname+'/data/aerodromos.json','utf8'));
   // la ruta usa coordenadas completas
   const rt=A.route(A.get('SCTB'),A.get('SCVI'));assert(rt&&rt.nm>330&&rt.nm<400,'ruta SCTB → SCVI');
   assert.equal(A.route(A.get('SCTB'),{lat:null,lon:-70}),null,'sin coordenadas no hay ruta (la app lo avisa en vez de usar una distancia vieja)');
-  console.log('PASS: integridad de las 5 tablas POH (M, N, P, R, S), valores exactos e interpolación contra el POH, viento/hierba/sobrepeso, fuera de tabla, cambio de modelo y tanques, kg/L, validaciones y salidas finitas, margen seleccionable, crucero/ascenso del POH (celdas exactas, interpolación, fuera de tabla), combustible por tramos con viento (veredicto, alterno, tanque, modo manual), las cuatro respuestas de combustible (consumo, cuánto cargar, cuánto llevo, con cuánto llego) con desglose por fase, navegación en 4 pasos (estructura y píldoras que llevan a donde se arregla), bitácora PVO, condiciones sin confirmar (provisorio), peso ejemplo, revisión previa y sello BORRADOR, datos y buscador de aeródromos.');
+  // inicio y modo «Peso y balance»
+  {
+    const home=html.slice(html.indexOf('<section id="inicio"'),html.indexOf('<section id="ruta"'));
+    assert(/data-start="vuelo"/.test(home)&&/data-start="pb"/.test(home),'el inicio ofrece el vuelo completo y solo el peso y balance');
+    assert(/id="home_calcs" hidden/.test(home),'sin calculadoras registradas, esa sección no se muestra');
+    for(const id of ['fuel_verdict','fuel_ans','perf','alt2_wrap'])assert(new RegExp('id="'+id+'"[^>]*only-vuelo|only-vuelo[^>]*id="'+id+'"').test(html),'#'+id+' es solo del vuelo completo');
+    for(const id of ['f_gal','w_front','w_empty','wb_res','chart'])assert(!new RegExp('id="'+id+'"[^>]*only-vuelo').test(html),'#'+id+' sirve en peso y balance');
+    const keep=['qnh','r_alt','f_gal'].map(id=>[id,nodes.get(id).value]);
+    run('setMode("pb")');assert.equal(g.document.body.dataset.mode,'pb');
+    set('qnh','');set('r_alt','');run('recalc()');
+    assert.equal(run('validateInputs()'),true,'en peso y balance, un campo del vuelo en blanco no suspende el resultado');
+    assert.notEqual(run('SUM.wb'),null,'el peso y balance se calcula');
+    set('f_gal','-3');run('recalc()');assert.equal(run('validateInputs()'),false,'pero el combustible cargado sí cuenta');set('f_gal',40);
+    run('setMode("vuelo")');assert.equal(g.document.body.dataset.mode,'vuelo');run('recalc()');
+    assert.equal(run('validateInputs()'),false,'en el vuelo completo, ese campo vuelve a contar');
+    run('setMode("")');keep.forEach(([id,v])=>set(id,v));run('recalc()');assert.equal(g.document.body.dataset.mode,'');
+  }
+  console.log('PASS: integridad de las 5 tablas POH (M, N, P, R, S), valores exactos e interpolación contra el POH, viento/hierba/sobrepeso, fuera de tabla, cambio de modelo y tanques, kg/L, validaciones y salidas finitas, margen seleccionable, crucero/ascenso del POH (celdas exactas, interpolación, fuera de tabla), combustible por tramos con viento (veredicto, alterno, tanque, modo manual), las cuatro respuestas de combustible (consumo, cuánto cargar, cuánto llevo, con cuánto llego) con desglose por fase, navegación en 4 pasos (estructura y píldoras que llevan a donde se arregla), bitácora PVO, condiciones sin confirmar (provisorio), peso ejemplo, revisión previa y sello BORRADOR, datos y buscador de aeródromos, inicio y modo de solo peso y balance.');
 })();

@@ -725,7 +725,7 @@ function setMet(which, m, when) {
   recalc();
 }
 window.APP = {
-  go: t => go(t), recalc: () => recalc(), params: tripParams, trip: () => TRIP, wb: () => WB, sum: () => SUM,
+  go: t => go(t), start, mode: () => MODE, recalc: () => recalc(), params: tripParams, trip: () => TRIP, wb: () => WB, sum: () => SUM,
   fmt, hm, mm, dF, dW, mk, uf: unitF, uw: () => uw(), ff: () => ff, wf: () => wf, num, ptLabel,
   loadFuel, setMet, tankCap: () => LIM.fuelMax, have: () => num('f_gal') * ff, altitude: () => num('r_alt'),
   model: () => MODEL, atmosphere, variation: () => num('ru_var'), wbState, inEnvelope, climbOut,
@@ -854,10 +854,21 @@ function showSub(panelId) {
 }
 // Los pasos son 4 (ruta, cond, avion, pvo) más la vista de información. Un destino como «viento», «carga» o «perf» es un bloque dentro de un paso:
 // se abre ese paso y se baja hasta el bloque.
+// Modo de uso: '' en el inicio y las calculadoras, 'vuelo' en los 4 pasos y 'pb' cuando solo se hace el peso y balance (comparte «Tu avión», la carga y el resultado de la pantalla 3).
+let MODE = '';
+function setMode(m) {
+  if (m === MODE) return;
+  const was = MODE; MODE = m; document.body.dataset.mode = m;
+  if (was === 'pb' || m === 'pb') recalc();          // cambia qué campos cuentan para validar
+}
+function start(modo) {
+  if (modo === 'pb') { setMode('pb'); $('plane').open = true; go('avion'); } else go('ruta');
+}
 function go(target, open) {
   const el = $(target), sec = el ? (el.classList.contains('tab') ? el : el.closest('.tab')) : null;
   if (!sec) return;
   const tab = sec.id;
+  setMode(tab === 'inicio' || tab === 'calc' ? '' : tab === 'avion' && MODE === 'pb' ? 'pb' : 'vuelo');
   document.querySelectorAll('#tabs button').forEach(b => {
     const on = b.dataset.tab === tab;
     b.classList.toggle('active', on);
@@ -882,6 +893,7 @@ const NEEDS_WIND = { rwy: 'wspd', wdir: 'wspd', a_rwy: 'a_wspd', a_wdir: 'a_wspd
 // Rangos físicamente razonables: atrapan errores de tipeo (p. ej. QNH 10013)
 const RANGE = { elev: [-1500, 20000], a_elev: [-1500, 20000], qnh: [850, 1100], a_qnh: [850, 1100], oat: [-60, 60], a_oat: [-60, 60], wspd: [0, 150], a_wspd: [0, 150], r_tas: [30, 300], r_alt: [0, 30000], r_rpm: [500, 3500], r_isa: [-60, 60], ru_var: [-30, 30] };
 const DEP_IDS = ['elev', 'qnh', 'oat', 'rwy', 'wdir', 'wspd', 'to_len'], ARR_IDS = ['a_elev', 'a_qnh', 'a_oat', 'a_rwy', 'a_wdir', 'a_wspd', 'ld_len'];
+const PB_IDS = ['w_empty', 'a_empty', 'w_front', 'w_rear', 'w_bagA', 'w_bagB', 'f_gal', 'r_taxi'];   // lo que usa el peso y balance
 let invalidMsg = '';
 
 function fieldName(e) {
@@ -896,7 +908,7 @@ function fieldName(e) {
 function validateInputs() {
   const invalid = [];
   document.querySelectorAll('input[type="number"]').forEach(e => {
-    if (e.closest('[hidden]')) { e.removeAttribute('aria-invalid'); return; }   // campos de un modo que no está en uso
+    if (e.closest('[hidden]') || (MODE === 'pb' && !PB_IDS.includes(e.id))) { e.removeAttribute('aria-invalid'); return; }   // campos de un modo que no está en uso
     const blank = e.value.trim() === '', v = Number(e.value);
     const windFld = NEEDS_WIND[e.id];
     const mayBeBlank = BLANK_OK.includes(e.id) || (windFld && !(num(windFld) > 0));
@@ -950,6 +962,8 @@ function recalc() {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
+  const st = e.target.closest('[data-start]');
+  if (st) { start(st.dataset.start); return; }
   const b = e.target.closest('[data-go],[data-tab]');
   if (!b) return;
   if (b.dataset.ad && window.AD && window.AD.showInfo) window.AD.showInfo(b.dataset.ad);
