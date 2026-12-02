@@ -165,15 +165,28 @@
   }
 
   // ---------- alterno ----------
-  function setAlternate(icao, restore) {
-    const a = get(icao);
-    el('alt_icao').value = a ? a.i : '';
-    el('alt_q').value = a ? label(a) : '';
-    el('alt_list').replaceChildren();
-    el('alt_clear').hidden = !a;
-    const info = el('alt_info');
-    info.textContent = a ? [a.el != null ? 'Elev. ' + nf(a.el) + ' ft' : '', a.rw.map(r => r.a + (r.b ? '/' + r.b : '')).filter(Boolean).join(', '), a.lat == null ? '⚠ sin coordenadas: no se puede calcular' : ''].filter(Boolean).join(' · ') : '';
+  // hasta dos alternos (como en el plan de vuelo): el combustible se calcula para el más lejano; el segundo solo aparece si hay un primero
+  const ALT = [{ id: 'alt_icao', q: 'alt_q', list: 'alt_list', clear: 'alt_clear', info: 'alt_info' }, { id: 'alt2_icao', q: 'alt2_q', list: 'alt2_list', clear: 'alt2_clear', info: 'alt2_info' }];
+  function setAlt(k, icao, restore) {
+    const c = ALT[k], a = get(icao);
+    el(c.id).value = a ? a.i : '';
+    el(c.q).value = a ? label(a) : '';
+    el(c.list).replaceChildren();
+    el(c.clear).hidden = !a;
+    el(c.info).textContent = a ? [a.el != null ? 'Elev. ' + nf(a.el) + ' ft' : '', a.rw.map(r => r.a + (r.b ? '/' + r.b : '')).filter(Boolean).join(', '), a.lat == null ? '⚠ sin coordenadas: no se puede calcular' : ''].filter(Boolean).join(' · ') : '';
+    if (k === 0 && !a && el(ALT[1].id).value) setAlt(1, '', true);          // sin primer alterno no queda un segundo
+    el('alt2_wrap').hidden = !el(ALT[0].id).value;
     if (!restore) recalcNow();
+    document.dispatchEvent(new CustomEvent('c172:alt', { detail: alternates() }));
+  }
+  const setAlternate = (icao, restore) => setAlt(0, icao, restore);
+  const setAlternate2 = (icao, restore) => setAlt(1, icao, restore);
+  const alternates = () => ALT.map(c => el(c.id).value).filter(Boolean);
+  // Los dos de una vez (el asistente de la ruta): primero el principal; quitar el primero sube el segundo
+  function setAlternates(list) {
+    const l = [...new Set((list || []).filter(c => c && get(c)))].slice(0, 2);
+    setAlt(1, '', true); setAlt(0, l[0] || '', true); if (l[1]) setAlt(1, l[1], true);
+    recalcNow();
   }
 
   // ---------- paneles de pista (Despegue y aterrizaje > Salida / Llegada) ----------
@@ -316,7 +329,7 @@
   function renderChips(active) {
     const box = el('info_chips'); box.replaceChildren();
     const pts = (window.MAPA && window.MAPA.route) ? window.MAPA.route() : [];
-    const ids = [...new Set([...pts.map(p => p.i).filter(Boolean), el('alt_icao').value].filter(Boolean))];
+    const ids = [...new Set([...pts.map(p => p.i).filter(Boolean), ...alternates()].filter(Boolean))];
     if (!ids.length) { box.append(make('p', 'Los aeródromos de tu ruta aparecen aquí como atajos.', 'hint nomargin')); return; }
     ids.forEach(i => { const b = make('button', i, 'chipb' + (i === active ? ' on' : '')); b.type = 'button'; b.addEventListener('click', () => showInfo(i)); box.append(b); });
   }
@@ -353,7 +366,7 @@
   // ---------- arranque ----------
   let readyFns = [], isReady = false;
   const whenReady = fn => { if (isReady) fn(); else readyFns.push(fn); };
-  window.AD = { get, route, search: (q, n) => search(q, n).items, searchAll: search, browse, all: () => DB, freqText, freqShort, setEnds, setAlternate, showInfo, whenReady, alias: icao => ALIAS[icao] || '' };
+  window.AD = { get, route, search: (q, n) => search(q, n).items, searchAll: search, browse, all: () => DB, freqText, freqShort, setEnds, setAlternate, setAlternate2, setAlternates, alternates, showInfo, whenReady, alias: icao => ALIAS[icao] || '' };
 
   async function init() {
     const status = el('ad_status');
@@ -363,10 +376,11 @@
       status.textContent = `${DB.length} aeródromos · AIP Chile Vol. I (vigencia ${data.vigencia}). Datos extraídos automáticamente: verifica con el AIP vigente.`;
     } catch (e) {
       status.textContent = 'No se pudo cargar la base de aeródromos. Abre la app desde su dirección web o usa la versión de archivo único.';
-      el('alt_q').disabled = true; el('info_q').disabled = true;
+      el('alt_q').disabled = true; el('alt2_q').disabled = true; el('info_q').disabled = true;
       return;
     }
     bindPicker({ q: 'alt_q', list: 'alt_list', clear: 'alt_clear', get: () => el('alt_icao').value, set: i => setAlternate(i, false) });
+    bindPicker({ q: 'alt2_q', list: 'alt2_list', clear: 'alt2_clear', get: () => el('alt2_icao').value, set: i => setAlternate2(i, false) });
     bindPicker({ q: 'info_q', list: 'info_list', get: () => '', set: i => showInfo(i) });
     ['dep', 'arr'].forEach(p => el(p + '_rwy').addEventListener('change', () => { applyPanel(p); recalcNow(); }));
     document.addEventListener('c172:tab', e => { if (e.detail === 'info') renderChips(''); });
@@ -375,8 +389,10 @@
       const v = el('fl_' + key).value;
       if (v && get(v)) setAerodrome(key, v, true); else el('fl_' + key).value = '';
     });
-    const alt = el('alt_icao').value;
+    const alt = el('alt_icao').value, alt2 = el('alt2_icao').value;
     if (alt && get(alt)) setAlternate(alt, true); else el('alt_icao').value = '';
+    if (alt2 && get(alt2) && el('alt_icao').value) setAlternate2(alt2, true); else el('alt2_icao').value = '';
+    el('alt2_wrap').hidden = !el('alt_icao').value;
     recalcNow();
     isReady = true; readyFns.forEach(fn => fn()); readyFns = [];
   }

@@ -147,6 +147,8 @@
     reverse() { if (route.length < 2) return false; return commit(P.reverse(route), 'Invertiste la ruta', { sel: sel == null ? null : route.length - 1 - sel }); },
     clear() { if (!route.length) return false; return commit([], 'Borraste la ruta', { sel: null, meta: { id: null, nm: '' } }); },
     replace(pts, text, m) { return commit(P.normalize(pts), text, { sel: null, meta: m || { id: null, nm: '' } }); },
+    // Origen y destino de la ruta (asistente «Nueva ruta»): conserva los puntos intermedios
+    setEnds(orig, dest, text) { const n = P.setEnds(route, orig, dest); if (n === route) return false; return commit(n, text || 'Cambiaste el origen y el destino', { sel: null }); },
   };
 
   // ---------- rutas guardadas ----------
@@ -419,10 +421,10 @@
   }
   // Por defecto: las salidas del origen y las llegadas al destino que sirven al rumbo de tu ruta (cada ruta del AIP trae su rango de rumbos)
   const inRng = (b, r) => !r || (r[0] <= r[1] ? b >= r[0] && b <= r[1] : b >= r[0] || b <= r[1]);
-  function rvVisible() {
+  function rvVisible(only) {                       // only = ignorar «Mostrar todas»: solo las que sirven a esta ruta (recomendación)
     const n = route.length, o = n ? route[0].i : null, d = n > 1 ? route[n - 1].i : null;
     const outB = n > 1 ? R.inv(route[0], route[1]).brg : null, inB = n > 1 ? R.inv(route[n - 1], route[n - 2]).brg : null;
-    return RV.rutas.filter(r => r.trz && (vrcAll()
+    return RV.rutas.filter(r => r.trz && ((!only && vrcAll())
       || (r.tp === 'S' && o && r.ads.includes(o) && (outB == null || inRng(outB, r.rng)))
       || (r.tp === 'L' && d && r.ads.includes(d) && (inB == null || inRng(inB, r.rng)))));
   }
@@ -888,6 +890,8 @@
     clearTmp() { if (tmpMarker && map) { map.removeLayer(tmpMarker); tmpMarker = null; } },
     invalidate() { if (map) { map.invalidateSize({ pan: false }); scheduleDeclutter(); } },
     fitIfAuto() { if (map && autoFit && route.length) fitRoute(); },       // si la ruta sigue encuadrada, se vuelve a encuadrar con el espacio libre nuevo (panel abierto o cerrado)
+    // Recomendación de rutas visuales publicadas: solo las que sirven al origen/destino y al rumbo de esta ruta (nada para un vuelo fuera de esas zonas)
+    recommend() { return { rv: rvVisible(true).filter(r => rvUse(r).ok), proc: procFor().filter(pr => procUse(pr).ok) }; },
     fmtLL, magOf, pad3, nf, STORE_ERR,
   };
   init();

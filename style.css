@@ -730,3 +730,41 @@ body.rt-kb .rt-plan{top:var(--rt-off,0px);bottom:auto;height:var(--rt-vh,100%)}
 #rt_map.rt-focusing .leaflet-vrc-pane,#rt_map.rt-focusing .leaflet-procPane-pane{opacity:.28}
 #rt_map.rt-focusing .rt-rf span,#rt_map.rt-focusing .rt-leg:not(.pr){display:none}
 @media (max-width:899px){.rt-sheet.compact{max-height:50%}}
+
+/* ---------- inicio de ruta: origen, destino y alternos; recomendación de rutas visuales; guardar waypoint ---------- */
+.rt-ends{display:flex;flex-direction:column;gap:2px;background:var(--bg);border-radius:14px;padding:8px 12px 10px;margin:0 0 8px}
+.rt-end{display:flex;align-items:baseline;gap:10px;min-height:28px}
+.rt-end span{flex:none;width:4.6em;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.3px}
+.rt-end b{min-width:0;font-size:14.5px;color:var(--ink);overflow-wrap:anywhere}
+.rt-end b.none{font-weight:600;color:var(--mut)}
+.rt-ends .rt-act{flex:none;width:100%;margin-top:6px}
+.rt-empty{display:flex;flex-direction:column;gap:8px;background:var(--acc-soft);border:1px solid #f1cdb5;border-radius:14px;padding:14px;margin:0 0 8px}
+.rt-empty[hidden]{display:none}
+.rt-empty b{font-size:16px;color:var(--ink)}
+.rt-empty span{font-size:13.5px;color:var(--ink2);line-height:1.4}
+.rt-empty .primary{margin:4px 0 0;min-height:48px}
+.rt-todo,.rt-reco{display:flex;flex-direction:column;gap:6px;border-radius:14px;padding:12px;margin:10px 0 0}
+.rt-todo[hidden],.rt-reco[hidden]{display:none}
+.rt-todo{background:#eaf1f8}
+.rt-todo b,.rt-reco>b{font-size:14.5px;color:var(--ink)}
+.rt-todo span{font-size:13px;color:#23415f;line-height:1.4}
+.rt-todo .rt-act{width:100%}
+.rt-reco{background:#e8f4ec;border:1px solid #b9dcc6}
+.rt-reco .kv{margin:0;font-size:13px;color:#24503a;line-height:1.4}
+.rt-reco .rt-vitem{background:#fff;margin:2px 0 0}
+.rt-pline{display:flex;align-items:center;gap:4px}
+.rt-pline .rt-prow{flex:1 1 auto;min-width:0;width:auto}
+.rt-save1{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;min-width:44px;margin-right:8px;padding:0 10px;background:#fff;border:1px solid var(--acc);border-radius:11px;color:var(--accd);font-weight:800;font-size:13px;cursor:pointer}
+.rt-save1 .ic{width:17px;height:17px}
+.rt-tag.warn{background:#f4e7c6;color:#5e4309}
+.rt-sbody .rt-srowwrap{display:flex;align-items:center;gap:6px;margin:8px 0 0}
+.rt-sbody .rt-srow{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:60px;padding:8px 14px;background:var(--bg);border:1px solid var(--line);border-radius:14px;text-align:left;cursor:pointer;color:var(--txt)}
+.rt-sbody .rt-srow.set{background:#fff;border-color:var(--edge)}
+.rt-sbody .rt-srow>span{flex:1;min-width:0;display:flex;flex-direction:column}
+.rt-sbody .rt-srow small{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.3px}
+.rt-sbody .rt-srow b{font-size:15.5px;color:var(--ink);overflow-wrap:anywhere}
+.rt-sbody .rt-srow:not(.set) b{font-weight:600;color:var(--mut)}
+.rt-sbody .rt-srow .ic{width:20px;height:20px;color:var(--mut)}
+.rt-sbody .rt-srowx{flex:none;width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--edge);border-radius:12px;color:var(--ink2);cursor:pointer;padding:0}
+.rt-sbody .rt-srowx span{display:none}
+.rt-sbody .rt-pick.adlist{max-height:none;overflow:visible;box-shadow:none;margin-top:10px}

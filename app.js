@@ -560,14 +560,17 @@ function calcTrip() {
   const pl = RUTA.plan(pts, { tas: prm.tas, gph: prm.gph, climb: prm.climb, taxi: prm.taxi, resMin: prm.resMin, vari, winds: winds.map(w => w ? { dir: w.dir, spd: w.spd } : null) });
   if (!pl.ok) { TRIP = { err: 'El viento de costado iguala o supera la velocidad verdadera en algún tramo: no hay avance. Revisa el viento (paso 2).', prm, pts, pl, winds }; return renderCarga(); }
 
-  // alterno (opcional): un tramo más desde el destino, a la misma altitud, con el viento del último tramo y sin ascenso (del lado conservador)
-  const AD = window.AD, adAlt = AD ? AD.get($('alt_icao').value) : null, dest = pts[pts.length - 1];
-  let alt = null;
-  if (adAlt && adAlt.lat != null && adAlt.lon != null && !(dest.i && dest.i === adAlt.i)) {
-    const lw = winds[winds.length - 1];
+  // alternos (opcionales, hasta dos): un tramo más desde el destino, a la misma altitud, con el viento del último tramo y sin ascenso (del lado conservador).
+  // Con dos alternos el combustible se calcula para el más exigente (el más lejano); el otro queda en T.alts para anotarlo en el PVO.
+  const AD = window.AD, dest = pts[pts.length - 1], lw = winds[winds.length - 1];
+  const alts = [];
+  [...new Set(['alt_icao', 'alt2_icao'].map(id => $(id).value).filter(Boolean))].forEach(code => {
+    const adAlt = AD ? AD.get(code) : null;
+    if (!adAlt || adAlt.lat == null || adAlt.lon == null || (dest.i && dest.i === adAlt.i)) return;
     const pa = RUTA.plan([dest, { lat: adAlt.lat, lon: adAlt.lon }], { tas: prm.tas, gph: prm.gph, climb: { min: 0, gal: 0, nm: 0 }, taxi: 0, resMin: 0, vari, winds: [lw ? { dir: lw.dir, spd: lw.spd } : null] });
-    if (pa.ok) alt = { ad: adAlt, nm: pa.nm, min: pa.min, gal: pa.galCruise, leg: pa.legs[0] };
-  }
+    if (pa.ok) alts.push({ ad: adAlt, nm: pa.nm, min: pa.min, gal: pa.galCruise, leg: pa.legs[0] });
+  });
+  const alt = alts.length ? alts.reduce((b, x) => x.nm > b.nm ? x : b) : null;
   const galAlt = alt ? alt.gal : 0, total = pl.galTotal + galAlt, cap = LIM.fuelMax, have = num('f_gal') * ff, burn = prm.gph;
   const over = total > cap + 1e-9, short = have + 1e-9 < total;
   const landGal = have - prm.taxi - pl.galEnroute;                     // combustible al aterrizar en el destino
@@ -581,7 +584,7 @@ function calcTrip() {
   if (wind === 'none') notes.push('Sin viento definido: el cálculo supone aire en calma. Defínelo en el paso 2.');
   else if (wind === 'partial') notes.push('Falta el viento de algún tramo: ahí se supuso aire en calma (paso 2).');
   if (have_w.some(w => w.stale)) notes.push('Parte del viento viene de un pronóstico desactualizado o de otra hora o altitud: actualízalo en el paso 2.');
-  TRIP = { pts, prm, pl, winds, wind, alt, galAlt, total, have, cap, over, short, landGal, trip: prm.taxi + pl.galEnroute, cMin, landMin: burn > 0 ? Math.max(0, landGal) / burn * 60 : 0, reach: reachWith(have), reachFull: reachWith(cap), notes, flightMin: pl.min + (alt ? alt.min : 0) };
+  TRIP = { pts, prm, pl, winds, wind, alt, alts, galAlt, total, have, cap, over, short, landGal, trip: prm.taxi + pl.galEnroute, cMin, landMin: burn > 0 ? Math.max(0, landGal) / burn * 60 : 0, reach: reachWith(have), reachFull: reachWith(cap), notes, flightMin: pl.min + (alt ? alt.min : 0) };
   enrouteFuel = pl.galEnroute;
   renderCarga();
 }
@@ -653,7 +656,8 @@ function renderCarga() {
   $('fuel_note').textContent = (prm.poh
     ? `Ascenso (Fig. 5-7) y crucero (Fig. 5-8) del POH, mezcla pobre, a ${dW(MODEL.cruise.w)} (el POH no corrige por peso: con menos peso rendirá algo mejor)${prm.extra ? `, con +${fmt(prm.extra)} % de consumo` : ''}. `
     : 'Velocidad y consumo son los que ingresaste en «Tu avión»; el combustible de ascenso se suma una vez. ') +
-    'Cada tramo usa su propio viento. No se modela el descenso: se calcula crucero hasta el destino (del lado conservador). La distancia es en línea recta entre los puntos de la ruta. Valores de avión nuevo: uno con horas de uso consume algo más, por eso existe la reserva.';
+    'Cada tramo usa su propio viento. No se modela el descenso: se calcula crucero hasta el destino (del lado conservador). La distancia es en línea recta entre los puntos de la ruta. Valores de avión nuevo: uno con horas de uso consume algo más, por eso existe la reserva.' +
+    (T.alts && T.alts.length > 1 ? ` Con dos alternos, el combustible cubre el más lejano (${alt.ad.i}); el otro (${T.alts.find(a => a !== alt).ad.i}) queda como respaldo en el PVO.` : '');
 }
 
 // ---------- Estado del vuelo (barra de arriba) ----------

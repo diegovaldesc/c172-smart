@@ -234,11 +234,20 @@ set('f_gal',40);run('recalc()');
 // ---------------------------------------------------------------- alterno, tanque y ruta imposible
 {
   const base=run('TRIP').total;
-  g.AD={get:id=>id==='SCXX'?{i:'SCXX',n:'Alterno de prueba',lat:-30.6,lon:-71.2}:id==='SCSE'?{...SCSE,n:'La Florida'}:null};
+  g.AD={get:id=>id==='SCYY'?{i:'SCYY',n:'Segundo alterno',lat:-28.6,lon:-71.2}:id==='SCXX'?{i:'SCXX',n:'Alterno de prueba',lat:-30.6,lon:-71.2}:id==='SCSE'?{...SCSE,n:'La Florida'}:null};
   set('alt_icao','SCXX');run('recalc()');
   let T=run('TRIP');assert(T.alt&&T.galAlt>2&&T.galAlt<5,'alterno a ~40 NM del destino: '+T.galAlt);near(T.total,base+T.galAlt,1e-9);assert(/Alterno SCXX/.test(text('fuel_tbl'))&&/Alterno SCXX/.test(text('fuel_phases'))&&/y alterno/.test(text('fuel_ans')),'el alterno entra en el desglose y en «cuánto debo cargar»');
   set('alt_icao','SCSE');run('recalc()');assert.equal(run('TRIP.alt'),null,'el alterno no puede ser el destino');
   set('alt_icao','');
+  // dos alternos: el combustible cubre el más lejano; el otro queda anotado
+  set('alt_icao','SCXX');set('alt2_icao','SCYY');run('recalc()');
+  T=run('TRIP');const one=T.alts.find(a=>a.ad.i==='SCXX'),far=T.alts.find(a=>a.ad.i==='SCYY');
+  assert.equal(T.alts.length,2,'dos alternos calculados');assert.equal(T.alt.ad.i,'SCYY','el combustible usa el más lejano');assert(far.nm>one.nm+30,'SCYY queda bastante más lejos');
+  near(T.total,base+far.gal,1e-9,'el total suma solo el alterno más lejano');assert(/dos alternos/.test(text('fuel_note'))&&/SCXX/.test(text('fuel_note')),'la nota explica cuál es el respaldo');
+  set('alt_icao','SCYY');set('alt2_icao','SCXX');run('recalc()');near(run('TRIP.total'),base+far.gal,1e-9,'el orden no cambia el resultado');
+  set('alt_icao','SCXX');set('alt2_icao','SCXX');run('recalc()');assert.equal(run('TRIP.alts.length'),1,'el mismo alterno dos veces cuenta una vez');
+  set('alt_icao','SCXX');set('alt2_icao','SCSE');run('recalc()');assert.equal(run('TRIP.alts.length'),1,'un segundo alterno igual al destino se ignora');
+  set('alt_icao','');set('alt2_icao','');run('recalc()');assert.equal(run('TRIP.alt'),null);near(run('TRIP.total'),base,1e-9);
   ROUTE.pts=[SCTB,SCCI];run('recalc()');                                      // ~1.100 NM: más que el tanque
   T=run('TRIP');assert(T.over&&/No llegas sin escala/.test(text('fuel_verdict'))&&/más de lo que rinden tus tanques/.test(text('fuel_ans')));assert.equal(nodes.get('fuel_apply').disabled,true);assert.equal(pill('st_fuel').txt,'No llegas');
   ROUTE.pts=[SCTB];run('recalc()');assert(/Todavía no hay ruta/.test(text('fuel_verdict')),'un solo punto no es una ruta');

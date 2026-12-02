@@ -84,6 +84,8 @@
         l.wspd > 0 ? `${pad3(l.wdir)}°/${nf(l.wspd)}` : 'calma', (Math.abs(l.wca) >= 0.5 ? (l.wca > 0 ? '+' : '−') + nf(Math.abs(l.wca), 0) + '°' : '0°'),
         pad3(l.th) + '°', pad3(l.mh) + '°', nf(l.nm, l.nm < 10 ? 1 : 0), nf(prm.tas), nf(l.gs), A.mm(l.min), clock(etd + l.minCum * 60000), fm(l.gal), (left < 0 ? '−' : '') + fm(Math.abs(left)), '', ''] });
     });
+    const other = T.alts && T.alts.length > 1 ? T.alts.find(a => a !== T.alt) : null;     // segundo alterno: se anota, el combustible cubre el más lejano
+    if (other) rows.push({ cls: 'pv-sub', cells: [`2.º alterno ${other.ad.i} (desde el destino, respaldo)`, pad3(other.leg.tc) + '°', other.leg.wspd > 0 ? `${pad3(other.leg.wdir)}°/${nf(other.leg.wspd)}` : 'calma', '', pad3(other.leg.th) + '°', pad3(other.leg.mh) + '°', nf(other.nm), nf(prm.tas), nf(other.leg.gs), A.mm(other.min), clock(etd + (pl.min + other.min) * 60000), fm(other.gal), '', '', ''] });
     if (T.alt) rows.push({ cls: 'pv-sub', cells: [`Alterno ${T.alt.ad.i} (desde el destino)`, pad3(T.alt.leg.tc) + '°', T.alt.leg.wspd > 0 ? `${pad3(T.alt.leg.wdir)}°/${nf(T.alt.leg.wspd)}` : 'calma', '', pad3(T.alt.leg.th) + '°', pad3(T.alt.leg.mh) + '°', nf(T.alt.nm), nf(prm.tas), nf(T.alt.leg.gs), A.mm(T.alt.min), clock(etd + (pl.min + T.alt.min) * 60000), fm(T.alt.gal), '', '', ''] });
     const foot = ['Total', '', '', '', '', '', nf(pl.nm), '', '', hm(pl.min), clock(etd + pl.min * 60000), fm(pl.galEnroute), '', '', ''];
 
@@ -115,7 +117,7 @@
     if (pr.length) boxes.push(['Pista', pr]);
 
     // frecuencias de los aeródromos de la ruta (y el alterno)
-    const ids = [...new Set([...pts.map(p => p.i).filter(Boolean), T.alt ? T.alt.ad.i : null].filter(Boolean))];
+    const ids = [...new Set([...pts.map(p => p.i).filter(Boolean), ...(T.alts || []).map(a => a.ad.i)].filter(Boolean))];
     const fq = ids.map(i => { const a = AD && AD.get(i); if (!a) return [i, '']; const f = AD.freqShort(a); return [`${a.i} · ${a.n}`, [a.el != null ? `Elev. ${nf(a.el)} ft` : '', a.rw.map(r => r.a + (r.b ? '/' + r.b : '')).filter(Boolean).join(', '), f || 'sin frecuencias publicadas en ENR 4.1'].filter(Boolean).join(' · ')]; });
     if (fq.length) boxes.push(['Aeródromos y frecuencias (MHz)', fq]);
 

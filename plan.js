@@ -271,6 +271,31 @@
   // Punto de ruta a partir de un waypoint de la biblioteca (queda vinculado por id; si se renombra en la ruta, solo cambia ahí)
   const wptToPoint = w => ({ lat: w.lat, lon: w.lon, nm: w.nm, id: w.id });
 
+  // ---------- inicio de la ruta: origen, destino y alternos ----------
+  // Pone el origen y el destino sin tocar los puntos intermedios. Ruta vacía: crea [origen, destino]. Un solo punto: ese punto es el origen.
+  // Un extremo en null/undefined se deja como está. Si nada cambia devuelve la misma ruta.
+  function setEnds(route, orig, dest) {
+    const o = orig ? point(orig) : null, d = dest ? point(dest) : null;
+    if ((orig && !o) || (dest && !d)) return route;
+    const n = route.length;
+    let r;
+    if (n < 2) r = [o || route[0], d].filter(Boolean);
+    else r = [o || route[0], ...route.slice(1, -1), d || route[n - 1]];
+    return sameRoute(r, route) ? route : r;
+  }
+  // Alterno más exigente: el que queda más lejos del destino (para ese se calcula el combustible). list = [{lat, lon, …}]
+  function farthest(dest, list) {
+    let best = null, bd = -1;
+    for (const a of list || []) { if (!a || !okLat(a.lat) || !okLon(a.lon)) continue; const d = distNm(dest, a); if (d > bd) { bd = d; best = a; } }
+    return best;
+  }
+  // Aeródromos elegidos hace poco: el más reciente primero, sin repetir
+  const RECENT_MAX = 6, codeOk = c => /^[A-Z0-9]{2,6}$/.test(c);
+  const cleanRecent = raw => [...new Set((Array.isArray(raw) ? raw : []).map(x => String(x).toUpperCase()).filter(codeOk))].slice(0, RECENT_MAX);
+  const pushRecent = (list, code) => { const c = String(code == null ? '' : code).toUpperCase(); return codeOk(c) ? [c, ...cleanRecent(list).filter(x => x !== c)].slice(0, RECENT_MAX) : cleanRecent(list); };
+  // Puntos propios de la ruta (sin aeródromo ni punto del AIP) que todavía no están en la biblioteca de waypoints: [índices]
+  const unsavedIdx = (route, lib) => route.map((p, i) => ({ p, i })).filter(({ p }) => kind(p) === 'user' && !(p.id && (lib || []).some(w => w.id === p.id))).map(x => x.i);
+
   // ---------- respaldo en JSON ----------
   function exportData({ draft, saved, lib, now = new Date().toISOString() }) {
     return { app: 'c172-smart', tipo: 'respaldo', version: 1, generado: now, ruta: normalize(draft), rutas: savedList(saved), waypoints: wptList(lib) };
@@ -312,6 +337,7 @@
     KEYS, NAME_MAX, ROUTE_PTS_MAX, FORMATS, clean, uid, distNm,
     point, normalize, kind, official, label, role, roleText, slots, placeText,
     insertAt, removeAt, moveTo, reverse, renameAt, setCoordsAt, personalCopyAt, sameRoute,
+    setEnds, farthest, cleanRecent, pushRecent, unsavedIdx, RECENT_MAX, RECENT_KEY: 'c172smart.recientes',
     parseCoords, fmtCoords, createHistory, createStore,
     routeItem, savedList, uniqueName, saveRoute, deleteRoute, renameRoute, duplicateRoute,
     wptList, findNear, addWpt, editWpt, removeWpt, wptToPoint,

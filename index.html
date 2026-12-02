@@ -31,6 +31,7 @@
   <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></symbol>
   <symbol id="i-ins" viewBox="0 0 24 24"><path d="M12 8v8M8 12h8"/><circle cx="12" cy="12" r="9"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l5 5 9-10"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.500"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
@@ -82,7 +83,7 @@
         <button type="button" id="rt_fit" class="rt-rb" aria-label="Ver toda la ruta"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg><span>Ruta</span></button>
         <button type="button" id="rt_info" class="rt-rb" data-go="info" aria-label="Información: aeródromos, espacios aéreos y datos del avión"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>Info</span></button>
       </div>
-      <button type="button" id="rt_add" class="rt-fab main rt-addfab" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Añadir punto</span></button>
+      <button type="button" id="rt_add" class="rt-fab main rt-addfab" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Añadir waypoint</span></button>
       <div id="rt_banner" class="rt-banner" hidden></div>
       <div id="rt_toast" class="rt-toast" role="status" aria-live="polite" hidden></div>
     </div>
@@ -104,13 +105,20 @@
           <button type="button" role="tab" id="rtt_vis" data-pane="vis" aria-controls="rt_tab_vis" aria-selected="false">Visuales</button>
         </div>
         <div class="rt-pane" id="rt_tab_pts" role="tabpanel" aria-labelledby="rtt_pts">
+          <div id="rt_ends" class="rt-ends" hidden></div>
           <div class="rt-bar">
             <button type="button" id="rt_undo" class="rt-act" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg><span>Deshacer</span></button>
             <button type="button" id="rt_rev" class="rt-act"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg><span>Invertir</span></button>
             <button type="button" id="rt_clear" class="rt-act bad"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span>Borrar ruta</span></button>
           </div>
           <ol id="rt_pts" class="rt-pts"></ol>
-          <p class="hint" id="rt_empty">Aún no hay puntos. Busca un aeródromo, escribe coordenadas o toca el mapa.</p>
+          <div id="rt_empty" class="rt-empty">
+            <b>¿Qué ruta vas a volar?</b>
+            <span>Empieza por el origen y el destino. Si quieres, también un aeródromo alterno. Después agregas los waypoints.</span>
+            <button type="button" id="rt_startbtn" class="primary">Elegir origen y destino</button>
+          </div>
+          <div id="rt_todo" class="rt-todo" hidden></div>
+          <div id="rt_reco" class="rt-reco" hidden></div>
           <div id="rt_sum" class="rt-sum" hidden></div>
           <div id="rt_alerts"></div>
           <p id="rt_save" class="rt-save" role="status" aria-live="polite"></p>
@@ -323,6 +331,17 @@
         <input type="hidden" id="alt_icao" value="">
         <div class="adlist" id="alt_list" role="listbox" aria-label="Resultados de alterno"></div>
         <p class="pk-info" id="alt_info"></p>
+      </div>
+      <div class="picker alt" id="alt2_wrap" hidden>
+        <label for="alt2_q">Segundo alterno (opcional)</label>
+        <div class="pk-in">
+          <input id="alt2_q" data-nosave type="search" placeholder="Código o nombre (ej. SCSN)" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="pk-clear" id="alt2_clear" type="button" aria-label="Quitar el segundo alterno" hidden>×</button>
+        </div>
+        <input type="hidden" id="alt2_icao" value="">
+        <div class="adlist" id="alt2_list" role="listbox" aria-label="Resultados del segundo alterno"></div>
+        <p class="pk-info" id="alt2_info"></p>
+        <p class="hint">Con dos alternos, el combustible cubre el más lejano.</p>
       </div>
       <button id="fuel_apply" class="primary" type="button">Cargar el combustible necesario</button>
       <h3 class="sub" id="fuel_sub" hidden>Desglose del combustible</h3>

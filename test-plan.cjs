@@ -227,4 +227,42 @@ t('procedimientos SCPD/SCVH: datos coherentes', () => {
   assert.ok(R.inv({ lat: arp[0], lon: arp[1] }, { lat: d.fijos['3OR'].lat, lon: d.fijos['3OR'].lon }).nm < 4);
 });
 
+// ---------- inicio de la ruta: origen, destino, alternos, recientes, waypoints sin guardar ----------
+const AD1 = { lat: -33.45694, lon: -70.54722, i: 'SCTB', n: 'Eulogio Sánchez' }, AD2 = { lat: -33.3803, lon: -70.5436, i: 'SCLC', n: 'Municipal de Vitacura' }, AD3 = { lat: -41.4389, lon: -73.0940, i: 'SCTE', n: 'El Tepual' };
+t('setEnds: ruta vacía crea origen y destino', () => {
+  const r = P.setEnds([], AD1, AD2); assert.strictEqual(r.length, 2); assert.strictEqual(r[0].i, 'SCTB'); assert.strictEqual(r[1].i, 'SCLC');
+  assert.deepStrictEqual(P.setEnds([], AD1, null).map(p => p.i), ['SCTB']);
+});
+t('setEnds: conserva los waypoints intermedios', () => {
+  const w1 = { lat: -33.42, lon: -70.52, nm: 'Cerro A' }, w2 = { lat: -33.40, lon: -70.50, w: 'Punto B' };
+  const base = P.normalize([AD1, w1, w2, AD2]), r = P.setEnds(base, null, AD3);
+  assert.deepStrictEqual(r.map(p => p.i || p.nm || p.w), ['SCTB', 'Cerro A', 'Punto B', 'SCTE']);
+  const r2 = P.setEnds(base, AD3, AD1); assert.deepStrictEqual(r2.map(p => p.i || p.nm || p.w), ['SCTE', 'Cerro A', 'Punto B', 'SCTB']);
+  assert.strictEqual(base.length, 4, 'la ruta original no se modifica');
+});
+t('setEnds: un solo punto y sin cambios', () => {
+  const one = P.normalize([AD1]); assert.deepStrictEqual(P.setEnds(one, null, AD2).map(p => p.i), ['SCTB', 'SCLC']);
+  assert.deepStrictEqual(P.setEnds(one, AD3, AD2).map(p => p.i), ['SCTE', 'SCLC']);
+  const two = P.normalize([AD1, AD2]); assert.strictEqual(P.setEnds(two, AD1, AD2), two, 'igual = la misma ruta');
+  assert.strictEqual(P.setEnds(two, { lat: 999, lon: 0 }, null), two, 'un punto inválido no cambia nada');
+});
+t('farthest: el alterno más lejano del destino', () => {
+  const alt1 = { lat: -33.39, lon: -70.79, i: 'SCEL' }, alt2 = { lat: -34.17, lon: -70.78, i: 'SCRG' };
+  assert.strictEqual(P.farthest(AD2, [alt1, alt2]).i, 'SCRG'); assert.strictEqual(P.farthest(AD2, [alt1]).i, 'SCEL');
+  assert.strictEqual(P.farthest(AD2, []), null); assert.strictEqual(P.farthest(AD2, [{ lat: 'x' }, alt1]).i, 'SCEL');
+});
+t('aeródromos recientes: orden, sin repetir, máximo y datos malos', () => {
+  let l = []; ['SCTB', 'scel', 'SCSE', 'SCTB'].forEach(c => { l = P.pushRecent(l, c); });
+  assert.deepStrictEqual(l, ['SCTB', 'SCSE', 'SCEL']);
+  for (let k = 0; k < 10; k++) l = P.pushRecent(l, 'SC' + String.fromCharCode(65 + k) + 'A');
+  assert.strictEqual(l.length, P.RECENT_MAX); assert.strictEqual(l[0], 'SCJA');
+  assert.deepStrictEqual(P.pushRecent(['SCTB'], '<script>'), ['SCTB']); assert.deepStrictEqual(P.cleanRecent('x'), []); assert.deepStrictEqual(P.cleanRecent(['scl', 'scl', 7, '', 'SCTB']), ['SCL', 'SCTB']);
+});
+t('unsavedIdx: solo los puntos propios que no están en la biblioteca', () => {
+  const lib = [{ id: 'wAAA', nm: 'Cancha de Colina', lat: -33.2, lon: -70.67 }];
+  const r = P.normalize([AD1, { lat: -33.2, lon: -70.67, nm: 'Cancha de Colina', id: 'wAAA' }, { lat: -33.3, lon: -70.6 }, { lat: -33.31, lon: -70.61, nm: 'Sin guardar', id: 'wZZZ' }, { lat: -33.4, lon: -70.55, w: 'Punto B' }, AD2]);
+  assert.deepStrictEqual(P.unsavedIdx(r, lib), [2, 3], 'sin id y con id que ya no existe en la biblioteca');
+  assert.deepStrictEqual(P.unsavedIdx(r, []), [1, 2, 3]); assert.deepStrictEqual(P.unsavedIdx([], lib), []);
+});
+
 console.log(process.exitCode ? 'test-plan: HAY FALLAS' : `test-plan: ${n} pruebas OK`);
