@@ -41,6 +41,7 @@
   <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 4v16M7 20h10M4 7.500h16"/><path d="M4 7.500l-2.500 6a3 3 0 0 0 5 0zM20 7.500l-2.500 6a3 3 0 0 0 5 0z"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
 </svg>
 
 <div id="topbar">
@@ -81,16 +82,17 @@
       <span class="hc-tx"><b>Peso y balance</b><small>Peso y centro de gravedad</small></span>
       <svg class="ic hc-go" aria-hidden="true"><use href="#i-next"/></svg>
     </button>
-  </div>
-  <div id="home_calcs" hidden>
-    <h2 class="home-h">Calculadoras</h2>
-    <div class="home-grid" id="home_calc_list"></div>
+    <button type="button" class="home-card" id="home_calcs" hidden>
+      <i class="hc-ic"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></i>
+      <span class="hc-tx"><b>Calculadoras</b><small id="home_calcs_s"></small></span>
+      <svg class="ic hc-go" aria-hidden="true"><use href="#i-next"/></svg>
+    </button>
   </div>
 </section>
 
 <!-- ============ CALCULADORA (se llena desde inicio.js) ============ -->
 <section id="calc" class="tab">
-  <div class="pagehead"><button type="button" class="backbtn" data-go="inicio"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Inicio</button><h1 id="calc_title"></h1></div>
+  <div class="pagehead"><button type="button" class="backbtn" id="calc_back"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg><span id="calc_back_t">Inicio</span></button><h1 id="calc_title"></h1></div>
   <div id="calc_body"></div>
 </section>
 
@@ -532,5 +534,6 @@
 <script src="viaje.js"></script>
 <script src="pvo.js"></script>
 <script src="inicio.js"></script>
+<script src="calculadoras.js"></script>
 </body>
 </html>

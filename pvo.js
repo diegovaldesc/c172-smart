@@ -54,43 +54,68 @@
     box.append(ul);
   }
 
-  // La hoja se arma una vez como datos (head, rows, boxes, notes) y se pinta en pantalla y como texto copiable
+  // La hoja se arma una vez como datos y se pinta en pantalla y como texto copiable. Sigue el formulario «Plan de vuelo operacional»:
+  // encabezado, tabla de navegación con dos líneas por tramo (arriba lo planificado, abajo lo que se anota en vuelo), aeródromos y notas.
+  const mod360 = n => ((n % 360) + 360) % 360;
+  const isa = ft => 15 - 1.98 * ft / 1000;                          // temperatura estándar (°C), la misma que usa la app
+
   function build() {
     const A = APP(), T = A.trip();
     if (!T || T.none || T.err || !T.pl) return null;
     const { pl, prm, pts } = T, AD = window.AD, V = window.VIAJE, etd = V.etdMs(), M = A.model();
     const fm = g => A.dF(g), hm = mins => A.hm(mins / 60);
     const reg = ($('pl_reg').value || '').trim().toUpperCase(), pilot = ($('pl_pilot').value || '').trim();
-    const o = pts[0], d = pts[pts.length - 1];
-    const head = [
-      ['Fecha', dateTxt(etd)], ['Salida (despegue)', clock(etd) + ' hora local'],
-      ['Matrícula', reg || '________'], ['Avión', M.nombre.replace('Cessna ', 'Cessna ')],
-      ['Piloto al mando', pilot || '________________'], ['Ruta', pts.map((p, i) => A.ptLabel(p, i)).join(' → ')],
-      ['Altitud de crucero', `${nf(prm.alt)} ft (altitud presión)`],
-      ['Crucero', prm.poh ? `${nf(prm.rpm)} RPM · ${nf(prm.bhp)} % · TAS ${nf(prm.tas)} kt · ${nf(prm.gph / A.ff(), 1)} ${A.uf()}/h${prm.extra ? ` (con +${nf(prm.extra)} % sobre el POH)` : ''}` : `TAS ${nf(prm.tas)} kt · ${nf(prm.gph / A.ff(), 1)} ${A.uf()}/h (valores propios)`],
-      ['Declinación magnética', `${nf(Math.abs(A.variation()), 1)}° ${A.variation() >= 0 ? 'E' : 'W'}`],
-      ['Viento', V.provenance() || 'sin dato (calma)'],
-    ];
+    const vari = A.variation(), o = pts[0];
+    const varTxt = `${nf(Math.abs(vari), 1)}° ${vari >= 0 ? 'E' : 'W'}`;
+    const dist = n => nf(n, n < 10 ? 1 : 0);
+    const freqOf = a => (AD && a && AD.freqShort) ? AD.freqShort(a, ['TWR', 'AFIS']) : '';
+    const adOf = p => (AD && p && p.i) ? AD.get(p.i) : null;
+    const wcaTxt = w => Math.abs(w) >= 0.5 ? (w > 0 ? '+' : '−') + nf(Math.abs(w), 0) + '°' : '0°';
+    const wind = (dir, spd) => spd > 0 ? { d: pad3(dir) + '°', v: nf(spd) + ' kt' } : { d: 'calma', v: '' };
+    const temp = t => t == null ? { t: '', da: '' } : { t: nf(t) + ' °C', da: nf(prm.alt + 120 * (t - isa(prm.alt))) + ' ft' };
+    // los campos de la parte izquierda de un tramo (curso, viento, rumbo) son los mismos para un tramo de la ruta y para el alterno
+    const planif = (l, tmp) => { const w = wind(l.wdir, l.wspd), tp = temp(tmp); return { cv: pad3(l.tc) + '°', vm: varTxt, cm: pad3(mod360(l.tc - vari)) + '°', alt: nf(prm.alt), wdir: w.d, wspd: w.v, tmp: tp.t, da: tp.da, tas: nf(prm.tas), gs: nf(l.gs), wca: wcaTxt(l.wca), rm: pad3(l.mh) + '°', crm: pad3(l.mh) + '°', altp: nf(prm.alt), gsp: nf(l.gs) }; };
 
-    // tabla de navegación
-    const cols = ['Tramo', 'Ruta verd.', 'Viento', 'Corr.', 'Rumbo verd.', 'Rumbo mag.', 'Dist.', 'TAS', 'Suelo', 'ETE', 'ETA', 'Comb.', 'Queda', 'ATA', 'Comb. real'];
+    // filas: la salida, un tramo por cada punto siguiente y los alternos; cada una ocupa dos líneas en la hoja
     const rows = [];
-    let left = T.have - prm.taxi;
-    rows.push({ cls: 'pv-sub', cells: [`Rodaje y despegue · ${A.ptLabel(o, 0)}`, '', '', '', '', '', '', '', '', '', clock(etd), fm(prm.taxi), fm(left), '', ''] });
+    let left = T.have - prm.taxi, cum = 0;
+    rows.push({ kind: 'sal', name: A.ptLabel(o, 0), sub: 'Rodaje y despegue', freq: freqOf(adOf(o)), eta: clock(etd), comb: fm(prm.taxi), arr: fm(left) });
     pl.legs.forEach((l, i) => {
-      left = T.have - prm.taxi - l.galCum;
-      rows.push({ cells: [
-        `${i + 1}. ${A.ptLabel(pts[i], i)} → ${A.ptLabel(pts[i + 1], i + 1)}`, pad3(l.tc) + '°',
-        l.wspd > 0 ? `${pad3(l.wdir)}°/${nf(l.wspd)}` : 'calma', (Math.abs(l.wca) >= 0.5 ? (l.wca > 0 ? '+' : '−') + nf(Math.abs(l.wca), 0) + '°' : '0°'),
-        pad3(l.th) + '°', pad3(l.mh) + '°', nf(l.nm, l.nm < 10 ? 1 : 0), nf(prm.tas), nf(l.gs), A.mm(l.min), clock(etd + l.minCum * 60000), fm(l.gal), (left < 0 ? '−' : '') + fm(Math.abs(left)), '', ''] });
+      left = T.have - prm.taxi - l.galCum; cum += l.nm;
+      const q = pts[i + 1], w = T.winds && T.winds[i];
+      rows.push({ kind: 'tramo', n: i + 1, from: A.ptLabel(pts[i], i), name: A.ptLabel(q, i + 1), ...planif(l, w ? w.tmp : null), freq: freqOf(adOf(q)),
+        dist: dist(l.nm), rem: dist(Math.max(0, pl.nm - cum)), ete: A.mm(l.min), eta: clock(etd + l.minCum * 60000), comb: fm(l.gal), arr: (left < 0 ? '−' : '') + fm(Math.abs(left)) });
     });
+    const lw = T.winds && T.winds[T.winds.length - 1];
+    const altRow = (x, name) => ({ kind: 'alt', name, sub: 'desde el destino', ...planif(x.leg, lw ? lw.tmp : null), freq: freqOf(x.ad), dist: dist(x.nm), ete: A.mm(x.min), eta: clock(etd + (pl.min + x.min) * 60000), comb: fm(x.gal) });
+    if (T.alt) rows.push(altRow(T.alt, 'Alterno ' + T.alt.ad.i));
     const other = T.alts && T.alts.length > 1 ? T.alts.find(a => a !== T.alt) : null;     // segundo alterno: se anota, el combustible cubre el más lejano
-    if (other) rows.push({ cls: 'pv-sub', cells: [`2.º alterno ${other.ad.i} (desde el destino, respaldo)`, pad3(other.leg.tc) + '°', other.leg.wspd > 0 ? `${pad3(other.leg.wdir)}°/${nf(other.leg.wspd)}` : 'calma', '', pad3(other.leg.th) + '°', pad3(other.leg.mh) + '°', nf(other.nm), nf(prm.tas), nf(other.leg.gs), A.mm(other.min), clock(etd + (pl.min + other.min) * 60000), fm(other.gal), '', '', ''] });
-    if (T.alt) rows.push({ cls: 'pv-sub', cells: [`Alterno ${T.alt.ad.i} (desde el destino)`, pad3(T.alt.leg.tc) + '°', T.alt.leg.wspd > 0 ? `${pad3(T.alt.leg.wdir)}°/${nf(T.alt.leg.wspd)}` : 'calma', '', pad3(T.alt.leg.th) + '°', pad3(T.alt.leg.mh) + '°', nf(T.alt.nm), nf(prm.tas), nf(T.alt.leg.gs), A.mm(T.alt.min), clock(etd + (pl.min + T.alt.min) * 60000), fm(T.alt.gal), '', '', ''] });
-    const foot = ['Total', '', '', '', '', '', nf(pl.nm), '', '', hm(pl.min), clock(etd + pl.min * 60000), fm(pl.galEnroute), '', '', ''];
+    if (other) rows.push(altRow(other, '2.º alterno ' + other.ad.i));
+
+    // encabezado (los tiempos reales quedan en blanco para anotarlos en vuelo)
+    const hdr = { reg, pilot, fecha: dateTxt(etd), despegue: clock(etd), tipo: M.nombre, dist: nf(pl.nm) + ' NM', ete: hm(pl.min), comb: fm(T.total), cargado: fm(T.have) };
+
+    // aeródromos de la ruta y alternos, uno por columna
+    const aer = [], seen = new Set();
+    const addAd = (code, rol) => {
+      if (!code || seen.has(code)) return; seen.add(code);
+      const a = AD && AD.get(code);
+      if (!a) { aer.push({ rol, id: code, nom: '', orient: [], dim: [], elev: '', freq: [] }); return; }
+      const f = freqOf(a);
+      aer.push({ rol, id: a.i, nom: a.n || '', orient: (a.rw || []).map(r => r.a + (r.b ? '/' + r.b : '')).filter(Boolean),
+        dim: (a.rw || []).map(r => r.l ? `${nf(r.l)} × ${r.w || '?'} m` : 'sin dato'), elev: a.el != null ? nf(a.el) + ' ft' : '', freq: f ? f.split(' · ') : [] });
+    };
+    pts.forEach((p, i) => addAd(p.i, i === 0 ? 'Salida' : i === pts.length - 1 ? 'Destino' : 'En ruta'));
+    (T.alts || []).forEach(x => addAd(x.ad.i, 'Alterno'));
 
     // cajas de resumen
     const boxes = [];
+    boxes.push(['Datos del cálculo', [
+      ['Avión', M.nombre], ['Ruta', pts.map((p, i) => A.ptLabel(p, i)).join(' → ')],
+      ['Altitud de crucero', `${nf(prm.alt)} ft (altitud presión)`],
+      ['Crucero', prm.poh ? `${nf(prm.rpm)} RPM · ${nf(prm.bhp)} % · TAS ${nf(prm.tas)} kt · ${nf(prm.gph / A.ff(), 1)} ${A.uf()}/h${prm.extra ? ` (con +${nf(prm.extra)} % sobre el POH)` : ''}` : `TAS ${nf(prm.tas)} kt · ${nf(prm.gph / A.ff(), 1)} ${A.uf()}/h (valores propios)`],
+      ['Declinación magnética', varTxt], ['Viento', V.provenance() || 'sin dato (calma)'],
+    ]]);
     const landFuel = Math.max(0, T.landGal);
     boxes.push(['Combustible', [
       ['Cargado', fm(T.have)], ['Rodaje + despegue', fm(prm.taxi)], ['Ruta (ascenso + crucero)', fm(pl.galEnroute)],
@@ -116,11 +141,6 @@
     const a2 = perf(S.ld, apD, g('a_rwy'), g('a_wdir'), +g('a_wspd') || 0, +g('a_oat') || 0, +g('a_qnh') || 0, +g('ld_len') || 0, A.cond('arr').pending); if (a2) pr.push(['Aterrizaje ' + a2[0], a2[1]]);
     if (pr.length) boxes.push(['Pista', pr]);
 
-    // frecuencias de los aeródromos de la ruta (y el alterno)
-    const ids = [...new Set([...pts.map(p => p.i).filter(Boolean), ...(T.alts || []).map(a => a.ad.i)].filter(Boolean))];
-    const fq = ids.map(i => { const a = AD && AD.get(i); if (!a) return [i, '']; const f = AD.freqShort(a); return [`${a.i} · ${a.n}`, [a.el != null ? `Elev. ${nf(a.el)} ft` : '', a.rw.map(r => r.a + (r.b ? '/' + r.b : '')).filter(Boolean).join(', '), f || 'sin frecuencias publicadas en ENR 4.1'].filter(Boolean).join(' · ')]; });
-    if (fq.length) boxes.push(['Aeródromos y frecuencias (MHz)', fq]);
-
     // espacios aéreos
     const air = window.MAPA && window.MAPA.air ? window.MAPA.air() : null;
     if (air) {
@@ -131,52 +151,109 @@
     }
 
     const notes = [...T.notes];
+    notes.push('Horas locales. Viento: dirección verdadera de donde sopla; WCA positivo = corrección a la derecha. Rumbo compás y los tiempos y combustibles reales se anotan en vuelo.');
     notes.push('Hoja de apoyo a la planificación: no sustituye al POH/AFM, al AIP, al NOTAM ni a la información meteorológica oficial (METAR/TAF/DMC). El piloto al mando decide.');
     if (/Open-Meteo/.test(V.provenance())) notes.push('Datos de viento: Open-Meteo.com (CC BY 4.0), pronóstico de modelo numérico, referencial.');
     // marca de borrador: lo pendiente queda a la vista en la hoja (y en lo que se imprime)
     const R = review(), stamp = R.pending.length ? { bad: R.items.some(i => i.st === 'bad'), text: 'BORRADOR · pendiente: ' + R.pending.map(i => i.k).join('; ') } : null;
     if (stamp) notes.unshift('Supuestos de esta hoja: ' + R.pending.map(i => `${i.k} (${i.txt.replace(/\.$/, '')})`).join(' · ') + '.');
-    return { head, cols, rows, foot, boxes, notes, stamp, made: Date.now() };
+    return { hdr, rows, aer, boxes, notes, stamp, made: Date.now() };
   }
 
   // ---------- pantalla ----------
+  const MIN_FILAS = 10;                                             // la hoja impresa deja filas en blanco hasta completar este número
   function paint(S) {
     const sheet = $('pvo_sheet'); sheet.replaceChildren();
-    const top = mk('div', null, 'pv-top'); top.append(mk('h2', 'PVO · Bitácora de navegación'), mk('small', 'C172 Smart'));
-    sheet.append(top);
     if (S.stamp) sheet.append(mk('div', S.stamp.text, 'pv-stamp' + (S.stamp.bad ? ' bad' : '')));
-    const hd = mk('div', null, 'pv-head');
-    S.head.forEach(([k, v]) => { const c = mk('div'); c.append(mk('span', k), mk('b', v)); hd.append(c); });
-    sheet.append(hd);
-    const wrap = mk('div', null, 'phwrap pv-wrap'), tb = mk('table', null, 'pv-tbl');
-    const th = mk('thead'), hr = mk('tr'); S.cols.forEach(c => hr.append(mk('th', c))); th.append(hr); tb.append(th);
+    const H = S.hdr;
+    const cell = (tag, txt, cls, c, r) => { const e = mk(tag, txt, cls); if (c > 1) e.setAttribute('colspan', c); if (r > 1) e.setAttribute('rowspan', r); return e; };
+    const stack = (cls, label, value, sub, c, r) => { const e = cell('td', null, cls, c, r); e.append(mk('span', label), mk('b', value || ' ')); if (sub) e.append(mk('small', sub)); return e; };
+    const cols = (tb, ws) => { const cg = mk('colgroup'); ws.forEach(w => { const c = mk('col'); c.setAttribute('width', w + '%'); cg.append(c); }); tb.append(cg); };
+
+    // encabezado: título, matrícula, horas del vuelo, tipo de aeronave, distancia, ETE y combustible
+    const top = mk('table', null, 'pv-top'); cols(top, Array(14).fill(100 / 14));
+    const title = cell('td', null, 'pv-title', 6, 3); title.append(mk('b', 'PLAN DE VUELO OPERACIONAL'), mk('small', 'C172 Smart · ' + H.fecha));
+    const mat = stack('pv-mat', 'Matrícula de la aeronave', H.reg, H.pilot ? 'Piloto: ' + H.pilot : '', 2, 3);
+    const tiempo = (a, b, c, d) => [cell('td', a, 'pv-lab', 2), cell('td', b, 'pv-val'), cell('td', c, 'pv-lab', 2), cell('td', d, 'pv-val')];
+    const t1 = mk('tr'); t1.append(title, mat, ...tiempo('Hora de puesta en marcha', '', 'Hora de cancelación de FPL', ''));
+    const t2 = mk('tr'); t2.append(...tiempo('Hora de despegue', H.despegue, 'Hora de aterrizaje', ''));
+    const t3 = mk('tr'); t3.append(...tiempo('Hora de activación de FPL', '', 'Hora de corte de motor', ''));
+    const t4 = mk('tr'); t4.append(cell('td', 'DATOS DE LA PLANIFICACIÓN DE LA NAVEGACIÓN', 'pv-band', 6), stack('pv-tot', 'Tipo aeronave', H.tipo, '', 2), stack('pv-tot', 'Distancia total', H.dist, '', 2), stack('pv-tot', 'ETE total', H.ete, '', 2), stack('pv-tot', 'Combustible planificado', H.comb, 'cargado ' + H.cargado, 2));
+    top.append(t1, t2, t3, t4);
+
+    // tabla de navegación: 19 columnas; en cada tramo, arriba lo planificado y abajo lo que se anota en vuelo
+    const nav = mk('table', null, 'pv-nav'); cols(nav, [5.5, 4.5, 4.5, 5, 5, 3.8, 3.8, 3.5, 4.5, 4.5, 11.9, 4.5, 5.5, 5, 5.5, 5.5, 5.5, 6, 6]);
+    const th = (txt, unit, c, r) => { const e = cell('th', txt, '', c, r); if (unit) e.append(mk('small', unit)); return e; };
+    const h1 = mk('tr'), h2 = mk('tr'), h3 = mk('tr');
+    h1.append(th('PLANIFICACIÓN', '', 3), th('INFORMACIÓN DEL GAMET', '', 2), th('TAS', 'kt', 1, 3), th('GS', 'kt', 1, 3), th('WCA', '', 1, 3), th('RUMBO MAGNÉTICO', '', 1, 3), th('RUMBO COMPÁS', '', 1, 3),
+      th('PUNTOS DE CHEQUEO', '', 1, 3), th('CURSO O RUMBO MAGNÉTICO', '', 1, 3),
+      th('ALTITUD', 'ft'), th('DISTANCIA DEL TRAMO', 'NM'), th('GS PLANIFICADA', 'kt'), th('TIEMPO ESTIMADO DEL TRAMO (ETE)'), th('HORA ESTIMADA DE ARRIBO (ETA)'), th('COMBUSTIBLE CALCULADO EN EL TRAMO'), th('COMBUSTIBLE ESTIMADO DE ARRIBO'));
+    h2.append(th('CURSO VERDADERO'), th('CURSO MAGNÉTICO', '', 1, 2), th('ALTITUD', 'ft', 1, 2), th('DIRECCIÓN VIENTO'), th('TEMPERATURA'),
+      th('FRECUENCIA', 'MHz', 1, 2), th('DISTANCIA REMANENTE', 'NM', 1, 2), th('GS ACTUAL', 'kt', 1, 2), th('TIEMPO ACTUAL DEL TRAMO (ATE)', '', 1, 2), th('HORA ACTUAL DE ARRIBO (ATA)', '', 1, 2), th('COMBUSTIBLE USADO EN EL TRAMO', '', 1, 2), th('COMBUSTIBLE ACTUAL DE ARRIBO', '', 1, 2));
+    h3.append(th('VARIACIÓN MAGNÉTICA'), th('VELOCIDAD VIENTO'), th('ALTITUD DE DENSIDAD'));
+    const hd = mk('thead'); hd.append(h1, h2, h3); nav.append(hd);
     const bd = mk('tbody');
-    S.rows.forEach(r => { const tr = mk('tr', null, r.cls || ''); r.cells.forEach((c, i) => tr.append(mk('td', c, i === 0 ? 'l' : ''))); bd.append(tr); });
-    tb.append(bd);
-    const tf = mk('tfoot'), fr = mk('tr'); S.foot.forEach((c, i) => fr.append(mk('td', c, i === 0 ? 'l' : ''))); tf.append(fr); tb.append(tf);
-    wrap.append(tb); sheet.append(wrap);
-    sheet.append(mk('p', 'Ruta verd. = rumbo sobre el terreno en grados verdaderos · Viento = de dónde viene (° verdaderos)/kt · Corr. = ángulo de corrección por viento (+ a la derecha) · Rumbo mag. = rumbo verdadero a volar menos la declinación · Suelo = velocidad suelo · ETA = hora estimada al final del tramo · Queda = combustible restante al final del tramo.', 'pv-leg'));
+    const td = (v, cls, r) => { const e = mk('td', v == null ? '' : v, cls || ''); if (r > 1) e.setAttribute('rowspan', r); return e; };
+    const tdName = r => { const e = td(r.name, 'l', 2); if (r.sub) e.append(mk('small', r.sub)); return e; };
+    const pair = r => {
+      const cls = r.kind === 'alt' ? ' pv-alt' : '';
+      const a = mk('tr', null, 't1' + cls), b = mk('tr', null, 't2' + cls);
+      a.append(td(r.cv), td(r.cm, '', 2), td(r.alt, '', 2), td(r.wdir), td(r.tmp), td(r.tas, '', 2), td(r.gs, '', 2), td(r.wca, '', 2), td(r.rm, '', 2), td(r.rc, '', 2), tdName(r), td(r.crm, '', 2),
+        td(r.altp), td(r.dist), td(r.gsp), td(r.ete), td(r.eta), td(r.comb), td(r.arr));
+      b.append(td(r.vm), td(r.wspd), td(r.da), td(r.freq), td(r.rem), td(''), td(''), td(''), td(''), td(''));
+      return [a, b];
+    };
+    S.rows.forEach(r => bd.append(...pair(r)));
+    for (let i = S.rows.length; i < MIN_FILAS; i++) { const [a, b] = pair({ kind: 'pad' }); a.className += ' pv-pad'; b.className += ' pv-pad'; bd.append(a, b); }
+    nav.append(bd);
+    const p1 = mk('div', null, 'pv-page'); p1.append(top, nav);
+    const scroll = mk('div', null, 'pv-scroll'); scroll.append(p1);
+    sheet.append(scroll);
+
+    // segunda página: información de aeródromos y notas, y el resumen del cálculo
+    const p2 = mk('div', null, 'pv-p2'), fila = mk('div', null, 'pv-aerrow');
+    const n = Math.max(4, S.aer.length), at = mk('table', null, 'pv-aer');
+    const w0 = 12, wn = (100 - w0) / n;
+    cols(at, [w0, ...Array(n).fill(wn)]);
+    const ah = mk('tr'); ah.append(cell('th', 'INFORMACIÓN DE AERÓDROMOS', '', n + 1)); const ahd = mk('thead'); ahd.append(ah); at.append(ahd);
+    const abd = mk('tbody');
+    const lines = (e, arr) => { (arr.length ? arr : ['']).forEach(x => e.append(mk('div', x || ' '))); return e; };
+    const ar = (k, f) => { const tr = mk('tr'); tr.append(mk('td', k, 'k')); for (let i = 0; i < n; i++) tr.append(S.aer[i] ? f(S.aer[i]) : mk('td', '')); abd.append(tr); };
+    ar('Identificación', a => { const e = mk('td'); e.append(mk('div', a.rol, 'r'), mk('div', a.id, 'i')); if (a.nom) e.append(mk('div', a.nom)); return e; });
+    ar('Orientación', a => lines(mk('td'), a.orient));
+    ar('Dimensiones', a => lines(mk('td'), a.dim));
+    ar('Elevación', a => lines(mk('td'), a.elev ? [a.elev] : []));
+    ar('Frecuencia', a => lines(mk('td'), a.freq));
+    at.append(abd);
+    const nt = mk('div', null, 'pv-notas'); nt.append(mk('h3', 'Notas'));
+    S.notes.forEach(x => nt.append(mk('p', x)));
+    nt.append(mk('p', 'Hoja generada el ' + new Date(S.made).toLocaleString('es') + '.'));
+    fila.append(at, nt); p2.append(fila);
     const bx = mk('div', null, 'pv-boxes');
-    S.boxes.forEach(([title, lines]) => {
+    S.boxes.forEach(([title, lns]) => {
       const b = mk('section', null, 'pv-box'); b.append(mk('h3', title));
-      lines.forEach(([k, v]) => { const l = mk('div', null, 'pv-line' + (String(v).length > 70 ? ' long' : '')); l.append(mk('span', k), mk('b', v)); b.append(l); });
+      lns.forEach(([k, v]) => { const l = mk('div', null, 'pv-line' + (String(v).length > 70 ? ' long' : '')); l.append(mk('span', k), mk('b', v)); b.append(l); });
       bx.append(b);
     });
-    sheet.append(bx);
-    const nt = mk('div', null, 'pv-notes'); S.notes.forEach(n => nt.append(mk('p', n)));
-    nt.append(mk('p', 'Hoja generada el ' + new Date(S.made).toLocaleString('es') + '.'));
-    sheet.append(nt);
+    p2.append(bx);
+    sheet.append(p2);
   }
   function asText(S) {
-    const t = ['PVO · BITÁCORA DE NAVEGACIÓN (C172 Smart)', ...(S.stamp ? [S.stamp.text] : []), ''];
-    S.head.forEach(([k, v]) => t.push(`${k}: ${v}`));
-    t.push('', 'TRAMOS  [ruta verd. · viento · rumbo mag. · dist · suelo · ETE · ETA · comb. · queda]');
-    S.rows.forEach(r => { const c = r.cells; t.push(`${c[0]}  |  ${[c[1] && 'RV ' + c[1], c[2] && 'viento ' + c[2], c[5] && 'RM ' + c[5], c[6] && c[6] + ' NM', c[8] && 'GS ' + c[8], c[9], c[10] && 'ETA ' + c[10], c[11], c[12] && 'queda ' + c[12]].filter(Boolean).join(' · ')}`); });
-    t.push(`Total: ${S.foot[6]} NM · ${S.foot[9]} · ${S.foot[11]}`);
+    const H = S.hdr;
+    const t = ['PLAN DE VUELO OPERACIONAL · BITÁCORA DE NAVEGACIÓN (C172 Smart)', ...(S.stamp ? [S.stamp.text] : []), ''];
+    t.push(`Fecha: ${H.fecha}`, `Matrícula: ${H.reg || '________'}${H.pilot ? ' · Piloto: ' + H.pilot : ''}`, `Aeronave: ${H.tipo}`, `Hora de despegue: ${H.despegue} (hora local)`,
+      `Distancia total: ${H.dist} · ETE total: ${H.ete} · Combustible planificado: ${H.comb} (cargado ${H.cargado})`);
+    t.push('', 'TRAMOS  [curso verd. · viento · rumbo mag. · dist · GS · ETE · ETA · comb. · queda]');
+    S.rows.forEach(r => {
+      const nombre = r.kind === 'sal' ? `Salida ${r.name}` : r.kind === 'alt' ? r.name : `${r.n}. ${r.from} → ${r.name}`;
+      const v = r.wdir ? (r.wspd ? `${r.wdir}/${r.wspd.replace(' kt', '')}` : r.wdir) : '';
+      t.push(`${nombre}  |  ${[r.cv && 'CV ' + r.cv, v && 'viento ' + v, r.rm && 'RM ' + r.rm, r.dist && r.dist + ' NM', r.gs && 'GS ' + r.gs, r.ete, r.eta && 'ETA ' + r.eta, r.comb, r.arr && 'queda ' + r.arr].filter(Boolean).join(' · ')}`);
+    });
     S.boxes.forEach(([title, lines]) => { t.push('', title.toUpperCase()); lines.forEach(([k, v]) => t.push(`${k}: ${v}`)); });
     t.push('', ...S.notes);
     return t.join('\n');
   }
+
 
   let lastText = '';
   function render() {
