@@ -49,6 +49,18 @@ t('distancia con GS', () => {
   near(C.distancia(100, 72), 120); near(C.distancia(90, 30), 45);
   assert.strictEqual(C.distancia(100, 0), null); assert.strictEqual(C.distancia(-5, 30), null);
 });
+t('VIP: (altitud de inicio − (umbral + TCH)) ÷ (ángulo × 106)', () => {
+  const r = C.vip({ umbral: 1000, inicio: 3000, tch: 50, grados: 3 });
+  near(r.dh, 1950); near(r.pend, 318); near(r.nm, 1950 / 318); near(r.nm, 6.132, 0.001);
+  assert.strictEqual(C.vip({ umbral: 0, inicio: 50, tch: 50, grados: 3 }), null);              // a la altura del TCH no hay distancia
+  near(C.vip({ umbral: 500, inicio: 2000, tch: 50, grados: 4 }).nm, 1450 / 424);
+  near(C.vip({ umbral: 500, inicio: 2000, tch: 50, grados: 3 }).nm, C.descenso({ desde: 2000, hasta: 550, gs: NaN, grados: 3 }).nm, 0.02);   // coincide con la senda exacta de 3°
+  assert.strictEqual(C.vip({ umbral: 1000, inicio: 1040, tch: 50, grados: 3 }), null);
+  assert.strictEqual(C.vip({ umbral: 1000, inicio: 3000, tch: -1, grados: 3 }), null);
+  assert.strictEqual(C.vip({ umbral: 1000, inicio: 3000, tch: 50, grados: 0 }), null);
+  assert.strictEqual(C.vip({ umbral: NaN, inicio: 3000, tch: 50, grados: 3 }), null);
+  assert.strictEqual(C.vip({ umbral: 1000, inicio: 3000, tch: NaN, grados: 3 }), null);
+});
 t('tiempo y distancia son inversas', () => { near(C.distancia(105, C.tiempo(77, 105)), 77); });
 
 console.log(process.exitCode ? 'HAY FALLAS' : `OK: ${n} pruebas de calculadoras.`);

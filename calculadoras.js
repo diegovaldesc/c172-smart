@@ -8,11 +8,12 @@
   const GAL_L = 3.785411784;           // 1 galón US = 3,785411784 L (exacto)
   const LB_KG = 0.45359237;            // 1 lb = 0,45359237 kg (exacto)
   const NM_FT = (NM_KM * 1000) / FT_M; // 1 NM = 6076,115 ft
+  const FT_NM_GRADO = 106;             // regla práctica: cada grado de senda baja ≈ 106 ft por NM (3° → 318 ft/NM)
   const rad = g => g * Math.PI / 180;
   const pos = x => Number.isFinite(x) && x > 0;
 
   const C = {
-    FT_M, NM_KM, MI_KM, GAL_L, LB_KG, NM_FT,
+    FT_M, NM_KM, MI_KM, GAL_L, LB_KG, NM_FT, FT_NM_GRADO,
     // Pendiente de una senda de «grados», en ft por NM recorrida (3° → ≈318 ft/NM)
     pendiente: grados => Math.tan(rad(grados)) * NM_FT,
     // Descenso: dónde empezarlo, con qué razón y cuánto dura. La razón y el tiempo necesitan la velocidad sobre el suelo.
@@ -22,6 +23,15 @@
       const pend = C.pendiente(grados), nm = dh / pend, r = { dh, pend, nm };
       if (pos(gs)) { r.rod = gs * pend / 60; r.min = nm / gs * 60; }
       return r;
+    },
+    // VIP (punto de intercepción visual): distancia al umbral (NM) donde se corta la senda, desde la altitud de inicio de la aproximación.
+    // (altitud de inicio − (altitud del umbral + TCH)) ÷ (ángulo × 106). El TCH habitual es 50 ft y el ángulo 3° (la app es VFR).
+    vip({ umbral, inicio, tch, grados }) {
+      if (![umbral, inicio, tch].every(Number.isFinite) || tch < 0 || !(grados > 0 && grados < 90)) return null;
+      const dh = inicio - (umbral + tch);
+      if (!(dh > 0)) return null;
+      const pend = grados * FT_NM_GRADO;
+      return { dh, pend, nm: dh / pend };
     },
     // Planeo: alcance (NM) con una altura y una razón; razón con una distancia y la altura perdida
     alcance: (alturaFt, razon) => pos(alturaFt) && pos(razon) ? alturaFt * razon / NM_FT : null,
@@ -193,6 +203,26 @@
           if (h < 0 || m < 0) return null;
           const nm = C.distancia(v.gs, h * 60 + m);
           return nm == null ? null : { nm: fmt(nm, 1), km: fmt(nm * NM_KM, 1) };
+        },
+      }),
+    },
+    {
+      id: 'vip', nombre: 'VIP', detalle: 'Punto de intercepción visual de la senda',
+      montar: caja => panel(caja, {
+        campos: [
+          { id: 'umbral', etq: 'Altitud del umbral (ft)' },
+          { id: 'inicio', etq: 'Altitud de inicio de la aproximación (ft)' },
+          { id: 'tch', etq: 'TCH (ft)', valor: '50' },
+          { id: 'ang', etq: 'Ángulo de la senda (°)', valor: '3' },
+        ],
+        salidas: [
+          { id: 'nm', etq: 'VIP a (NM del umbral)' }, { id: 'km', etq: 'VIP a (km del umbral)' },
+          { id: 'dh', etq: 'Altura a perder' }, { id: 'pend', etq: 'Pendiente' },
+        ],
+        calcular: v => {
+          const r = C.vip({ umbral: v.umbral, inicio: v.inicio, tch: v.tch, grados: v.ang });
+          if (!r) return Number.isFinite(v.umbral) && Number.isFinite(v.inicio) && Number.isFinite(v.tch) && v.inicio <= v.umbral + v.tch ? { aviso: 'La altitud de inicio tiene que ser mayor que la del umbral más el TCH.' } : null;
+          return { nm: fmt(r.nm, 1), km: fmt(r.nm * NM_KM, 1), dh: `${fmt(r.dh, 0)} ft`, pend: `${fmt(r.pend, 0)} ft/NM` };
         },
       }),
     },
